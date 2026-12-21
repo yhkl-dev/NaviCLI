@@ -48,8 +48,12 @@ type App struct {
 	helpView      *HelpView
 	isSearchMode  bool
 	originalSongs []domain.Song
-	audioMonitor  *device.AudioMonitor
-	tickCount     atomic.Int64
+	// pendingSongs holds a library refresh that landed while the user was
+	// searching (swapping the list would clobber search results). clearSearch
+	// applies it in preference to the pre-search snapshot.
+	pendingSongs []domain.Song
+	audioMonitor *device.AudioMonitor
+	tickCount    atomic.Int64
 	// idleStreak counts consecutive ticks mpv reported idle (nothing loaded)
 	// while the UI believes playback is active. Only touched by the
 	// updateProgressBar goroutine, so it needs no lock.
@@ -165,6 +169,10 @@ func (a *App) loadMusic() {
 func (a *App) setSongs(songs []domain.Song) {
 	a.tviewApp.QueueUpdateDraw(func() {
 		if a.isSearchMode {
+			// Keep the refresh for clearSearch; dropping it would leave the
+			// stale pre-search list in place (empty on a first run with no
+			// cache, when the user searched during the initial fetch).
+			a.pendingSongs = songs
 			return
 		}
 		a.songsMu.Lock()

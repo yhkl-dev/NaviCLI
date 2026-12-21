@@ -4,9 +4,63 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/rivo/tview"
 	"github.com/wildeyedskies/go-mpv/mpv"
 	"github.com/yhkl-dev/NaviCLI/domain"
 )
+
+func TestClearSearchPrefersPendingRefresh(t *testing.T) {
+	newTestApp := func() *App {
+		return &App{
+			pageSize:    20,
+			sortMode:    1, // Title
+			state:       domain.NewPlayerState(),
+			searchInput: tview.NewInputField(),
+			songTable:   tview.NewTable(),
+		}
+	}
+
+	// A refresh that landed during the search must win over the pre-search
+	// snapshot: on a first run (no cache) the snapshot can be empty because
+	// the library had not finished loading when the search started.
+	t.Run("pending refresh applied and sorted", func(t *testing.T) {
+		a := newTestApp()
+		a.isSearchMode = true
+		a.originalSongs = []domain.Song{{ID: "old", Title: "Old"}}
+		a.pendingSongs = []domain.Song{
+			{ID: "3", Title: "C"},
+			{ID: "1", Title: "A"},
+			{ID: "2", Title: "B"},
+		}
+
+		a.clearSearch()
+
+		if len(a.totalSongs) != 3 || a.totalSongs[0].Title != "A" || a.totalSongs[2].Title != "C" {
+			t.Fatalf("pending refresh not applied+sorted: %+v", a.totalSongs)
+		}
+		if a.pendingSongs != nil || a.originalSongs != nil || a.isSearchMode {
+			t.Fatal("search state not fully reset")
+		}
+		if a.currentPage != 1 || a.totalPages != 1 {
+			t.Fatalf("page not reset: %d/%d", a.currentPage, a.totalPages)
+		}
+	})
+
+	t.Run("falls back to original snapshot", func(t *testing.T) {
+		a := newTestApp()
+		a.isSearchMode = true
+		a.originalSongs = []domain.Song{{ID: "1", Title: "Original"}}
+
+		a.clearSearch()
+
+		if len(a.totalSongs) != 1 || a.totalSongs[0].ID != "1" {
+			t.Fatalf("snapshot not restored: %+v", a.totalSongs)
+		}
+		if a.pendingSongs != nil {
+			t.Fatal("pendingSongs must be cleared")
+		}
+	})
+}
 
 // stubPlayer is the minimum player.Player implementation for unit tests.
 type stubPlayer struct {

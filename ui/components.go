@@ -358,13 +358,26 @@ func (a *App) performSearch(query string) {
 
 func (a *App) clearSearch() {
 	if a.isSearchMode {
-		a.songsMu.Lock()
-		a.totalSongs = a.originalSongs
+		// Prefer a refresh that landed during the search: it is newer than
+		// the pre-search snapshot, which may predate the first library load.
+		songs := a.pendingSongs
+		a.pendingSongs = nil
+		fromRefresh := songs != nil
+		if !fromRefresh {
+			songs = a.originalSongs
+		}
 		a.originalSongs = nil
 		a.isSearchMode = false
+
+		a.songsMu.Lock()
+		a.totalSongs = songs
 		a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
 		a.currentPage = 1
 		a.songsMu.Unlock()
+
+		if fromRefresh {
+			a.SortSongs()
+		}
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 	}
