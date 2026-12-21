@@ -14,11 +14,14 @@ import (
 	"github.com/yhkl-dev/NaviCLI/domain"
 )
 
+// coverClient is shared by all cover fetches: one client keeps connections
+// warm across songs instead of dialing fresh for every fetch.
+var coverClient = &http.Client{Timeout: 8 * time.Second}
+
 // fetchCover downloads and decodes the cover art at url into an image. The
 // response body is capped at 4 MB so a malformed server cannot exhaust memory.
 func fetchCover(url string) (image.Image, error) {
-	client := &http.Client{Timeout: 8 * time.Second}
-	resp, err := client.Get(url)
+	resp, err := coverClient.Get(url)
 	if err != nil {
 		return nil, err
 	}

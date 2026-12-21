@@ -17,6 +17,8 @@ A lightweight command line music player for Navidrome, written in Go.
 ## Features
 
 - 🚀 Fast and lightweight, fetches your entire library concurrently
+- ⚡ Caches your library locally for instant restarts, refreshing in the background
+- 🎧 Streams original audio files — no forced mp3 transcoding
 - 🎨 Calm dark terminal UI with teal accent, braille cover art, and two-line song list
 - ⏯ Play/pause/skip with real-time progress bar and spinner
 - 🔍 Integrated search with in-place results (up to 100 matches)
