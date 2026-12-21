@@ -570,11 +570,13 @@ func (a *App) setPage(page int) {
 	a.currentPage = page
 }
 
-// getCurrentPageData returns songs for the current page
+// getCurrentPageData returns songs for the current page. The start is clamped
+// so an out-of-range page (e.g. page 0 before the library has loaded) cannot
+// produce a negative slice index and panic the UI goroutine.
 func (a *App) getCurrentPageData() []domain.Song {
 	a.songsMu.RLock()
 	defer a.songsMu.RUnlock()
-	start := (a.currentPage - 1) * a.pageSize
+	start := min(max((a.currentPage-1)*a.pageSize, 0), len(a.totalSongs))
 	end := min(start+a.pageSize, len(a.totalSongs))
 	return a.totalSongs[start:end]
 }
