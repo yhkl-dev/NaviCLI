@@ -79,9 +79,11 @@ func (c *Client) SearchSongs(query string, count int) ([]Song, error) {
 }
 
 func (c *Client) GetPlayURL(songID string) string {
+	// No format param: stream the original file. Forcing format=mp3 would make
+	// the server transcode lossless sources, burning server CPU and degrading
+	// audio quality for no benefit (mpv plays the original container natively).
 	params, err := c.buildParams(map[string]string{
-		"id":     songID,
-		"format": "mp3",
+		"id": songID,
 	})
 	if err != nil {
 		log.Printf("GetPlayURL buildParams error: %v", err)
