@@ -1,4 +1,4 @@
-# NaviCLI 🎵
+# NaviCLI
 [![Go](https://img.shields.io/github/go-mod/go-version/yhkl-dev/NaviCLI)](https://golang.org/)
 [![Release](https://img.shields.io/github/v/release/yhkl-dev/NaviCLI)](https://github.com/yhkl-dev/NaviCLI/releases)
 [![License](https://img.shields.io/github/license/yhkl-dev/NaviCLI)](LICENSE)
@@ -16,22 +16,22 @@ A lightweight command line music player for Navidrome, written in Go.
 
 ## Features
 
-- 🚀 Fast and lightweight, fetches your entire library concurrently
-- ⚡ Caches your library locally for instant restarts, refreshing in the background
-- 🎧 Streams original audio files — no forced mp3 transcoding
-- 🎨 Calm dark terminal UI with teal accent, braille cover art, and two-line song list
-- ⏯ Play/pause/skip with real-time progress bar and spinner
-- 🔍 Integrated search with in-place results (up to 100 matches)
-- 🔊 Volume control with visual bar
-- 🖼 Album cover art rendered as truecolor braille thumbnails
-- 📊 Now Playing panel: cover art, track metadata, audio specs (format, bitrate, channels, size, plays)
-- 🎛 Sort modes: Random (shuffled) / Title / Artist / Album (`s` key)
-- 🔁 Repeat mode: off / all / one (`r` key)
-- ⏩ Seek ±10s (`,` and `.` keys)
-- 🟢 Live connection status indicator
-- ⌨️ Vim-style keyboard shortcuts (`j/k`, `gg/G`, `h/l`)
-- 📝 Pagination with dynamic column widths
-- 🛠 Written in pure Go
+- Fast and lightweight, fetches your entire library concurrently
+- Caches your library locally for instant restarts, refreshing in the background
+- Streams original audio files — no forced mp3 transcoding
+- Calm dark terminal UI with teal accent, braille cover art, and two-line song list
+- Play/pause/skip with real-time progress bar and spinner
+- Integrated search with in-place results (up to 100 matches)
+- Volume control with visual bar
+- Album cover art rendered as truecolor braille thumbnails
+- Now Playing panel: cover art, track metadata, audio specs (format, bitrate, channels, size, plays)
+- Sort modes: Random (shuffled) / Title / Artist / Album (`s` key)
+- Repeat mode: off / all / one (`r` key)
+- Seek ±10s (`,` and `.` keys)
+- Live connection status indicator
+- Vim-style keyboard shortcuts (`j/k`, `gg/G`, `h/l`)
+- Pagination with dynamic column widths
+- Written in pure Go
 
 ## Installation
 
