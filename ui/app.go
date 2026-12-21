@@ -300,10 +300,11 @@ func (a *App) updateSortTitle() {
 		a.songsMu.RLock()
 		count := len(a.totalSongs)
 		mode := sortModes[a.sortMode].name
+		page, pages := a.currentPage, a.totalPages
 		a.songsMu.RUnlock()
 		a.rightTitleBar.SetText(fmt.Sprintf(
 			"["+tagFg+"::b]Library[-:-:-]  ["+tagFgDim+"]Page %d/%d · %d songs[-:-:-]  ["+tagFgFaint+"]%s",
-			a.currentPage, a.totalPages, count, mode,
+			page, pages, count, mode,
 		))
 	}
 }
@@ -553,6 +554,22 @@ func (a *App) updateBottomBar(progress float64, currentTime, totalTime string, v
 	})
 }
 
+// pageInfo returns the current page and total pages under the songs lock.
+// loadMusic and performSearch reset both from their goroutines, so every
+// reader must go through this instead of touching the fields directly.
+func (a *App) pageInfo() (currentPage, totalPages int) {
+	a.songsMu.RLock()
+	defer a.songsMu.RUnlock()
+	return a.currentPage, a.totalPages
+}
+
+// setPage sets the current page under the songs lock.
+func (a *App) setPage(page int) {
+	a.songsMu.Lock()
+	defer a.songsMu.Unlock()
+	a.currentPage = page
+}
+
 // getCurrentPageData returns songs for the current page
 func (a *App) getCurrentPageData() []domain.Song {
 	a.songsMu.RLock()
@@ -564,8 +581,9 @@ func (a *App) getCurrentPageData() []domain.Song {
 
 // nextPage moves to the next page
 func (a *App) nextPage() {
-	if a.currentPage < a.totalPages {
-		a.currentPage++
+	cur, total := a.pageInfo()
+	if cur < total {
+		a.setPage(cur + 1)
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 		a.songTable.Select(0, 0)
@@ -574,8 +592,9 @@ func (a *App) nextPage() {
 
 // previousPage moves to the previous page
 func (a *App) previousPage() {
-	if a.currentPage > 1 {
-		a.currentPage--
+	cur, _ := a.pageInfo()
+	if cur > 1 {
+		a.setPage(cur - 1)
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 		data := a.getCurrentPageData()
@@ -612,7 +631,7 @@ func (a *App) moveRowDown() {
 	songIdx := row / 2
 	if songIdx < len(data)-1 {
 		a.songTable.Select(2*(songIdx+1), 0)
-	} else if a.currentPage < a.totalPages {
+	} else if cur, total := a.pageInfo(); cur < total {
 		a.nextPage()
 	}
 }
@@ -623,14 +642,15 @@ func (a *App) moveRowUp() {
 	songIdx := row / 2
 	if songIdx > 0 {
 		a.songTable.Select(2*(songIdx-1), 0)
-	} else if a.currentPage > 1 {
+	} else if cur, _ := a.pageInfo(); cur > 1 {
 		a.previousPage()
 	}
 }
 
 func (a *App) goToFirstPage() {
-	if a.currentPage != 1 {
-		a.currentPage = 1
+	cur, _ := a.pageInfo()
+	if cur != 1 {
+		a.setPage(1)
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 		a.songTable.Select(dataStartRow, 0)
@@ -638,8 +658,9 @@ func (a *App) goToFirstPage() {
 }
 
 func (a *App) goToLastPage() {
-	if a.currentPage != a.totalPages {
-		a.currentPage = a.totalPages
+	cur, total := a.pageInfo()
+	if cur != total {
+		a.setPage(total)
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 		a.songTable.Select(dataStartRow, 0)

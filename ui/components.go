@@ -118,9 +118,12 @@ func (a *App) setupInputHandlers() {
 			if loading {
 				return
 			}
-			startIndex := (a.currentPage - 1) * a.pageSize
-			globalIndex := startIndex + row/2
-			if globalIndex < len(a.totalSongs) {
+			page, _ := a.pageInfo()
+			a.songsMu.RLock()
+			n := len(a.totalSongs)
+			a.songsMu.RUnlock()
+			globalIndex := (page-1)*a.pageSize + row/2
+			if globalIndex < n {
 				go a.playSongAtIndex(globalIndex)
 			}
 		}
