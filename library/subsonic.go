@@ -11,12 +11,27 @@ import (
 
 type SubsonicLibrary struct {
 	client *subsonic.Client
+	cache  *songCache
 }
 
 func NewSubsonicLibrary(client *subsonic.Client) *SubsonicLibrary {
 	return &SubsonicLibrary{
 		client: client,
+		cache:  newSongCache(),
 	}
+}
+
+// LoadSongsCached returns the song list persisted by the previous run, if
+// any. The UI shows it immediately and refreshes from the server in the
+// background.
+func (s *SubsonicLibrary) LoadSongsCached() ([]domain.Song, bool) {
+	songs := s.cache.load()
+	return songs, songs != nil
+}
+
+// SaveSongsCache persists the song list for the next run.
+func (s *SubsonicLibrary) SaveSongsCache(songs []domain.Song) {
+	s.cache.save(songs)
 }
 
 // GetAllSongs fetches every song in the library: it paginates the album list,

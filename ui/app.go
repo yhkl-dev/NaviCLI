@@ -130,28 +130,49 @@ func (a *App) Stop() {
 }
 
 func (a *App) loadMusic() {
+	// Instant start: show the cached library from the previous run, then
+	// refresh from the server in the background and swap when it arrives.
+	cached, hasCache := a.library.LoadSongsCached()
+	if hasCache {
+		a.setSongs(cached)
+	}
+
 	songs, err := a.library.GetAllSongs()
 	if err != nil {
-		a.tviewApp.QueueUpdateDraw(func() {
-			if a.statusBar != nil {
-				a.statusBar.SetText("[" + tagDanger + "]Failed to load music: " + err.Error())
-			}
-		})
+		log.Printf("library refresh failed: %v", err)
+		if !hasCache {
+			a.tviewApp.QueueUpdateDraw(func() {
+				if a.statusBar != nil {
+					a.statusBar.SetText("[" + tagDanger + "]Failed to load music: " + err.Error())
+				}
+			})
+		}
 		return
 	}
 
-	a.songsMu.Lock()
-	a.totalSongs = songs
-	a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
-	if a.totalPages == 0 {
-		a.totalPages = 1
-	}
-	a.currentPage = 1
-	a.songsMu.Unlock()
+	a.setSongs(songs)
+	a.library.SaveSongsCache(songs)
+}
 
-	a.SortSongs()
-
+// setSongs replaces the song list and redraws on the UI goroutine. Running on
+// the event loop keeps the background refresh from racing the loop's readers,
+// and the isSearchMode guard stops a late refresh from clobbering results the
+// user is currently looking at.
+func (a *App) setSongs(songs []domain.Song) {
 	a.tviewApp.QueueUpdateDraw(func() {
+		if a.isSearchMode {
+			return
+		}
+		a.songsMu.Lock()
+		a.totalSongs = songs
+		a.totalPages = (len(songs) + a.pageSize - 1) / a.pageSize
+		if a.totalPages == 0 {
+			a.totalPages = 1
+		}
+		a.currentPage = 1
+		a.songsMu.Unlock()
+
+		a.SortSongs()
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 	})
