@@ -33,7 +33,6 @@ func main() {
 		cfg.Server.Password,
 		cfg.Client.ID,
 		cfg.Client.APIVersion,
-		cfg.UI.PageSize,
 		cfg.Player.GetHTTPTimeout(),
 	)
 
@@ -92,7 +91,8 @@ func main() {
 
 // redirectLogs sends log output to a cache file so it does not corrupt the
 // terminal UI while tview is running. Falls back to discarding logs if the
-// file cannot be opened.
+// file cannot be opened. O_TRUNC keeps one session's worth of logs instead
+// of appending forever.
 func redirectLogs() {
 	dir, err := os.UserCacheDir()
 	if err != nil {
@@ -104,7 +104,7 @@ func redirectLogs() {
 		log.SetOutput(io.Discard)
 		return
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "navicli.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(filepath.Join(dir, "navicli.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
 		log.SetOutput(io.Discard)
 		return

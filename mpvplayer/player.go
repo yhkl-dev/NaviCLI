@@ -6,13 +6,6 @@ import (
 	"github.com/wildeyedskies/go-mpv/mpv"
 )
 
-const (
-	PlayerStopped = iota
-	PlayerPlaying
-	PlayerPaused
-	PlayerError
-)
-
 type Mpvplayer struct {
 	*mpv.Mpv
 	EventChannel chan *mpv.Event
@@ -74,25 +67,17 @@ func (m *Mpvplayer) IsPaused() (bool, error) {
 	return val, nil
 }
 
-func (m *Mpvplayer) Pause() (int, error) {
+// Pause toggles the pause state. When nothing is loaded there is nothing to
+// toggle, which is not an error.
+func (m *Mpvplayer) Pause() error {
 	loaded, err := m.IsSongLoaded()
 	if err != nil {
-		return PlayerError, err
+		return err
 	}
 	if !loaded {
-		return PlayerStopped, nil
+		return nil
 	}
-	pause, err := m.IsPaused()
-	if err != nil {
-		return PlayerError, err
-	}
-	if err := m.Command([]string{"cycle", "pause"}); err != nil {
-		return PlayerError, err
-	}
-	if pause {
-		return PlayerPlaying, nil
-	}
-	return PlayerPaused, nil
+	return m.Command([]string{"cycle", "pause"})
 }
 
 // Seek skips by the given number of seconds via mpv's relative seek command.
@@ -105,8 +90,6 @@ func CreateMPVInstance() (*mpv.Mpv, error) {
 
 	mpvInstance.SetOptionString("audio-display", "no")
 	mpvInstance.SetOptionString("video", "no")
-	mpvInstance.ObserveProperty(0, "cache-buffering-state", mpv.FORMAT_INT64)
-	mpvInstance.ObserveProperty(0, "demuxer-cache-duration", mpv.FORMAT_INT64)
 
 	err := mpvInstance.Initialize()
 	if err != nil {

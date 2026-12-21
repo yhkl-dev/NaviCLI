@@ -45,9 +45,9 @@ func (p *MPVPlayer) Seek(seconds float64) error {
 	return p.instance.Seek(seconds)
 }
 
-func (p *MPVPlayer) Pause() (int, error) {
+func (p *MPVPlayer) Pause() error {
 	if p.instance == nil {
-		return PlayerError, fmt.Errorf("MPV instance not initialized")
+		return fmt.Errorf("MPV instance not initialized")
 	}
 	return p.instance.Pause()
 }

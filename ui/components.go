@@ -118,9 +118,12 @@ func (a *App) setupInputHandlers() {
 			if loading {
 				return
 			}
-			startIndex := (a.currentPage - 1) * a.pageSize
-			globalIndex := startIndex + row/2
-			if globalIndex < len(a.totalSongs) {
+			page, _ := a.pageInfo()
+			a.songsMu.RLock()
+			n := len(a.totalSongs)
+			a.songsMu.RUnlock()
+			globalIndex := (page-1)*a.pageSize + row/2
+			if globalIndex < n {
 				go a.playSongAtIndex(globalIndex)
 			}
 		}
@@ -281,7 +284,7 @@ func (a *App) handleSpaceKey() {
 			return
 		}
 
-		_, err := a.player.Pause()
+		err := a.player.Pause()
 		if err != nil {
 			return
 		}
@@ -317,47 +320,82 @@ func (a *App) handleExit() {
 
 func (a *App) performSearch(query string) {
 	if !a.isSearchMode {
+		// Snapshot the full list under the lock: loadMusic may still be
+		// writing totalSongs from its goroutine.
+		a.songsMu.RLock()
 		a.originalSongs = make([]domain.Song, len(a.totalSongs))
 		copy(a.originalSongs, a.totalSongs)
+		a.songsMu.RUnlock()
 		a.isSearchMode = true
 	}
+	a.searchSeq++
+	req := a.searchSeq
 
 	go func() {
 		songs, err := a.library.SearchSongs(query, 100)
 		if err != nil {
 			a.tviewApp.QueueUpdateDraw(func() {
+				if !a.isSearchMode || a.searchSeq != req {
+					return
+				}
 				a.statusBar.SetText(fmt.Sprintf("["+tagDanger+"]Search failed: %v", err))
 			})
 			return
 		}
 
 		a.tviewApp.QueueUpdateDraw(func() {
-			a.songsMu.Lock()
-			a.totalSongs = songs
-			a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
-			if a.totalPages == 0 {
-				a.totalPages = 1
-			}
-			a.currentPage = 1
-			a.songsMu.Unlock()
-			a.SortSongs()
-			a.renderSongTable()
-			a.updateStatusWithPageInfo()
-			a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
-			a.tviewApp.SetFocus(a.songTable)
+			a.applySearchResult(req, songs)
 		})
 	}()
 }
 
+// applySearchResult installs search results on the UI goroutine, ignoring a
+// response that was superseded by a clear or a newer search.
+func (a *App) applySearchResult(req uint64, songs []domain.Song) {
+	if !a.isSearchMode || a.searchSeq != req {
+		return
+	}
+	a.songsMu.Lock()
+	a.totalSongs = songs
+	a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
+	if a.totalPages == 0 {
+		a.totalPages = 1
+	}
+	a.currentPage = 1
+	a.songsMu.Unlock()
+	a.SortSongs()
+	a.renderSongTable()
+	a.updateStatusWithPageInfo()
+	a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
+	a.tviewApp.SetFocus(a.songTable)
+}
+
 func (a *App) clearSearch() {
 	if a.isSearchMode {
-		a.songsMu.Lock()
-		a.totalSongs = a.originalSongs
+		// Prefer a refresh that landed during the search: it is newer than
+		// the pre-search snapshot, which may predate the first library load.
+		songs := a.pendingSongs
+		a.pendingSongs = nil
+		fromRefresh := songs != nil
+		if !fromRefresh {
+			songs = a.originalSongs
+		}
 		a.originalSongs = nil
 		a.isSearchMode = false
+		a.searchSeq++
+
+		a.songsMu.Lock()
+		a.totalSongs = songs
 		a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
+		if a.totalPages == 0 {
+			a.totalPages = 1
+		}
 		a.currentPage = 1
 		a.songsMu.Unlock()
+
+		if fromRefresh {
+			a.SortSongs()
+		}
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 	}
@@ -451,14 +489,35 @@ func (a *App) updateProgressBar() {
 
 			currentSong, _, isPlaying, isLoading := a.state.GetState()
 			if isLoading {
+				a.idleStreak = 0
+				a.playbackFailed = false
 				continue
 			}
 
 			if !isPlaying {
+				a.idleStreak = 0
+				if a.playbackFailed {
+					if currentSong != nil {
+						a.updateBottomBar(0, "0:00", FormatDuration(currentSong.Duration), 0, "["+tagDanger+"]Playback failed", "◷")
+					}
+					continue
+				}
 				if currentSong != nil {
 					a.updatePausedDisplay(currentSong)
 				} else {
 					a.updateIdleDisplay()
+				}
+				continue
+			}
+
+			a.playbackFailed = false
+
+			if a.detectDeadPlayback() {
+				// Stream died without an END_FILE event: stop pretending.
+				a.state.SetPlaying(false)
+				a.playbackFailed = true
+				if currentSong != nil {
+					a.updateBottomBar(0, "0:00", FormatDuration(currentSong.Duration), 0, "["+tagDanger+"]Playback failed", "◷")
 				}
 				continue
 			}

@@ -175,7 +175,7 @@ func TestFormatSongInfo(t *testing.T) {
 		Duration: 195,
 		Track:    3,
 	}
-	got := FormatSongInfo(track, 40, "", CreateTrackExtras(track))
+	got := FormatSongInfo(track, "", CreateTrackExtras(track))
 	for _, s := range []string{"Test Song", "Test Artist", "Test Album"} {
 		if !strings.Contains(got, s) {
 			t.Errorf("FormatSongInfo: missing %q in %q", s, got)
@@ -190,12 +190,12 @@ func TestFormatSongInfo(t *testing.T) {
 		t.Error("FormatSongInfo should not render connection status")
 	}
 	// Cover block renders above the title when provided.
-	withCover := FormatSongInfo(track, 40, "  COVERIMG\n", "")
+	withCover := FormatSongInfo(track, "  COVERIMG\n", "")
 	if !strings.Contains(withCover, "COVERIMG") {
 		t.Errorf("FormatSongInfo: cover block not rendered in %q", withCover)
 	}
 	// Extra block is appended when provided.
-	withExtra := FormatSongInfo(track, 40, "", "  SPEC LINE")
+	withExtra := FormatSongInfo(track, "", "  SPEC LINE")
 	if !strings.Contains(withExtra, "SPEC LINE") {
 		t.Errorf("FormatSongInfo: extra block not rendered in %q", withExtra)
 	}

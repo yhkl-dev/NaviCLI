@@ -40,19 +40,29 @@ type App struct {
 	pageSize    int
 	totalPages  int
 
-	rootFlex         *tview.Flex
-	songTable        *tview.Table
-	statusBar        *tview.TextView
-	progressBar      *tview.TextView
-	searchInput      *tview.InputField
-	helpView         *HelpView
-	isSearchMode     bool
-	originalSongs    []domain.Song
-	audioMonitor     *device.AudioMonitor
-	tickCount        atomic.Int64
+	rootFlex      *tview.Flex
+	songTable     *tview.Table
+	statusBar     *tview.TextView
+	progressBar   *tview.TextView
+	searchInput   *tview.InputField
+	helpView      *HelpView
+	isSearchMode  bool
+	searchSeq     uint64 // increments per search; late responses with an old seq are ignored
+	originalSongs []domain.Song
+	// pendingSongs holds a library refresh that landed while the user was
+	// searching (swapping the list would clobber search results). clearSearch
+	// applies it in preference to the pre-search snapshot.
+	pendingSongs []domain.Song
+	audioMonitor *device.AudioMonitor
+	tickCount    atomic.Int64
+	// idleStreak and playbackFailed are only touched by the updateProgressBar
+	// goroutine, so they need no lock.
+	idleStreak       int
+	playbackFailed   bool
 	serverConnected  atomic.Bool
 	playingUpdateMu  sync.Mutex
 	songsMu          sync.RWMutex
+	termMu           sync.Mutex // guards the terminal size cache below
 	cachedTermWidth  int
 	lastWidthCheck   time.Time
 	cachedTermHeight int
@@ -129,8 +139,16 @@ func (a *App) Stop() {
 }
 
 func (a *App) loadMusic() {
+	// Instant start: show the cached library from the previous run, then
+	// refresh from the server in the background and swap when it arrives.
+	cached, hasCache := a.library.LoadSongsCached()
+	if hasCache {
+		a.setSongs(cached)
+	}
+
 	songs, err := a.library.GetAllSongs()
 	if err != nil {
+		log.Printf("library refresh failed: %v", err)
 		a.tviewApp.QueueUpdateDraw(func() {
 			if a.statusBar != nil {
 				a.statusBar.SetText("[" + tagDanger + "]Failed to load music: " + err.Error())
@@ -139,18 +157,36 @@ func (a *App) loadMusic() {
 		return
 	}
 
-	a.songsMu.Lock()
-	a.totalSongs = songs
-	a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
-	if a.totalPages == 0 {
-		a.totalPages = 1
-	}
-	a.currentPage = 1
-	a.songsMu.Unlock()
+	// Copy before handing the slice to the UI: the event loop sorts totalSongs
+	// in place, so marshaling the live slice in SaveSongsCache would race.
+	cacheSongs := append([]domain.Song(nil), songs...)
+	a.setSongs(songs)
+	a.library.SaveSongsCache(cacheSongs)
+}
 
-	a.SortSongs()
-
+// setSongs replaces the song list and redraws on the UI goroutine. Running on
+// the event loop keeps the background refresh from racing the loop's readers,
+// and the isSearchMode guard stops a late refresh from clobbering results the
+// user is currently looking at.
+func (a *App) setSongs(songs []domain.Song) {
 	a.tviewApp.QueueUpdateDraw(func() {
+		if a.isSearchMode {
+			// Keep the refresh for clearSearch; dropping it would leave the
+			// stale pre-search list in place (empty on a first run with no
+			// cache, when the user searched during the initial fetch).
+			a.pendingSongs = songs
+			return
+		}
+		a.songsMu.Lock()
+		a.totalSongs = songs
+		a.totalPages = (len(songs) + a.pageSize - 1) / a.pageSize
+		if a.totalPages == 0 {
+			a.totalPages = 1
+		}
+		a.currentPage = 1
+		a.songsMu.Unlock()
+
+		a.SortSongs()
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 	})
@@ -299,26 +335,25 @@ func (a *App) updateSortTitle() {
 		a.songsMu.RLock()
 		count := len(a.totalSongs)
 		mode := sortModes[a.sortMode].name
+		page, pages := a.currentPage, a.totalPages
 		a.songsMu.RUnlock()
 		a.rightTitleBar.SetText(fmt.Sprintf(
 			"["+tagFg+"::b]Library[-:-:-]  ["+tagFgDim+"]Page %d/%d · %d songs[-:-:-]  ["+tagFgFaint+"]%s",
-			a.currentPage, a.totalPages, count, mode,
+			page, pages, count, mode,
 		))
 	}
-}
-
-func (a *App) leftPanelTextWidth() int {
-	w := a.getTerminalWidth() / 4
-	if w < 24 {
-		w = 24
-	}
-	return w - 4
 }
 
 // getTerminalSize returns the terminal width and height in one shot, cached for
 // 1s. It tries `stty size` (one subprocess for both dimensions, reading the tty
 // on stdin), falling back to `tput cols`/`tput lines`, then 80x24.
+//
+// Callers span goroutines (the resize poller, the tview event loop, cover
+// fetches), so the cache is guarded by termMu.
 func (a *App) getTerminalSize() (int, int) {
+	a.termMu.Lock()
+	defer a.termMu.Unlock()
+
 	if time.Since(a.lastWidthCheck) < time.Second && a.cachedTermWidth > 0 {
 		return a.cachedTermWidth, a.cachedTermHeight
 	}
@@ -456,6 +491,11 @@ func (a *App) playNextSong() {
 	a.songsMu.RUnlock()
 	if nextIndex >= n {
 		if repeat == repeatOff {
+			// End of library: playback genuinely stopped. Clear the player
+			// state so the dead-stream detector does not mislabel a normal
+			// finish as a failure three ticks later.
+			a.state.SetPlaying(false)
+			a.state.SetCurrentSong(nil, -1)
 			return
 		}
 		nextIndex = 0
@@ -485,6 +525,21 @@ func (a *App) playPreviousSong() {
 	}
 
 	go a.playSongAtIndex(prevIndex)
+}
+
+// detectDeadPlayback returns true when mpv has reported idle (nothing loaded)
+// for 3 consecutive ticks while the UI believes playback is active: a stream
+// that 404s or a dropped connection ends without an END_FILE event, leaving
+// the UI stuck on PLAYING forever. The streak absorbs the brief idle between
+// two files during a normal track transition.
+func (a *App) detectDeadPlayback() bool {
+	loaded, err := a.player.IsSongLoaded()
+	if err != nil || loaded {
+		a.idleStreak = 0
+		return false
+	}
+	a.idleStreak++
+	return a.idleStreak >= 3
 }
 
 // volumeUp increases the volume by 5%
@@ -546,19 +601,38 @@ func (a *App) updateBottomBar(progress float64, currentTime, totalTime string, v
 	})
 }
 
-// getCurrentPageData returns songs for the current page
+// pageInfo returns the current page and total pages under the songs lock.
+// loadMusic and performSearch reset both from their goroutines, so every
+// reader must go through this instead of touching the fields directly.
+func (a *App) pageInfo() (currentPage, totalPages int) {
+	a.songsMu.RLock()
+	defer a.songsMu.RUnlock()
+	return a.currentPage, a.totalPages
+}
+
+// setPage sets the current page under the songs lock.
+func (a *App) setPage(page int) {
+	a.songsMu.Lock()
+	defer a.songsMu.Unlock()
+	a.currentPage = page
+}
+
+// getCurrentPageData returns songs for the current page. The start is clamped
+// so an out-of-range page (e.g. page 0 before the library has loaded) cannot
+// produce a negative slice index and panic the UI goroutine.
 func (a *App) getCurrentPageData() []domain.Song {
 	a.songsMu.RLock()
 	defer a.songsMu.RUnlock()
-	start := (a.currentPage - 1) * a.pageSize
+	start := min(max((a.currentPage-1)*a.pageSize, 0), len(a.totalSongs))
 	end := min(start+a.pageSize, len(a.totalSongs))
 	return a.totalSongs[start:end]
 }
 
 // nextPage moves to the next page
 func (a *App) nextPage() {
-	if a.currentPage < a.totalPages {
-		a.currentPage++
+	cur, total := a.pageInfo()
+	if cur < total {
+		a.setPage(cur + 1)
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 		a.songTable.Select(0, 0)
@@ -567,8 +641,9 @@ func (a *App) nextPage() {
 
 // previousPage moves to the previous page
 func (a *App) previousPage() {
-	if a.currentPage > 1 {
-		a.currentPage--
+	cur, _ := a.pageInfo()
+	if cur > 1 {
+		a.setPage(cur - 1)
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 		data := a.getCurrentPageData()
@@ -605,7 +680,7 @@ func (a *App) moveRowDown() {
 	songIdx := row / 2
 	if songIdx < len(data)-1 {
 		a.songTable.Select(2*(songIdx+1), 0)
-	} else if a.currentPage < a.totalPages {
+	} else if cur, total := a.pageInfo(); cur < total {
 		a.nextPage()
 	}
 }
@@ -616,14 +691,15 @@ func (a *App) moveRowUp() {
 	songIdx := row / 2
 	if songIdx > 0 {
 		a.songTable.Select(2*(songIdx-1), 0)
-	} else if a.currentPage > 1 {
+	} else if cur, _ := a.pageInfo(); cur > 1 {
 		a.previousPage()
 	}
 }
 
 func (a *App) goToFirstPage() {
-	if a.currentPage != 1 {
-		a.currentPage = 1
+	cur, _ := a.pageInfo()
+	if cur != 1 {
+		a.setPage(1)
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 		a.songTable.Select(dataStartRow, 0)
@@ -631,8 +707,9 @@ func (a *App) goToFirstPage() {
 }
 
 func (a *App) goToLastPage() {
-	if a.currentPage != a.totalPages {
-		a.currentPage = a.totalPages
+	cur, total := a.pageInfo()
+	if cur != total {
+		a.setPage(total)
 		a.renderSongTable()
 		a.updateStatusWithPageInfo()
 		a.songTable.Select(dataStartRow, 0)
@@ -658,7 +735,7 @@ func (a *App) onAudioDeviceDisconnected() {
 		return
 	}
 
-	_, err = a.player.Pause()
+	err = a.player.Pause()
 	if err != nil {
 		log.Printf("Failed to pause on device disconnect: %v", err)
 		return

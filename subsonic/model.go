@@ -11,7 +11,6 @@ type Client struct {
 	Password   string
 	ClientID   string
 	APIVersion string
-	PageSize   int
 	HttpClient *http.Client
 }
 

@@ -23,14 +23,13 @@ func randSeq(n int) (string, error) {
 	return string(result), nil
 }
 
-func Init(baseUrl, username, password, clientId, apiVersion string, pageSize int, httpTimeout time.Duration) *Client {
+func Init(baseUrl, username, password, clientId, apiVersion string, httpTimeout time.Duration) *Client {
 	client := &Client{
 		BaseURL:    baseUrl,
 		Username:   username,
 		Password:   password,
 		ClientID:   clientId,
 		APIVersion: apiVersion,
-		PageSize:   pageSize,
 		HttpClient: &http.Client{Timeout: httpTimeout},
 	}
 	return client

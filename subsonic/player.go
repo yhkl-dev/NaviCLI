@@ -6,16 +6,25 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 )
 
-func (c *Client) GetServerInfo() error {
-	params, err := c.buildParams(map[string]string{})
-	if err != nil {
-		return fmt.Errorf("build params: %w", err)
-	}
-	requestUrl := fmt.Sprintf("%s/rest/ping.view?%s", c.BaseURL, params.Encode())
+// maxResponseBytes caps how much of a response body we read, so a misbehaving
+// server cannot exhaust memory. Subsonic metadata responses are small.
+const maxResponseBytes = 16 << 20
 
-	req, err := http.NewRequest("GET", requestUrl, nil)
+type subsonicError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// get performs a GET against the Subsonic REST API and decodes the JSON body
+// into target. Subsonic-level failures (wrong credentials, unknown ids) are
+// commonly returned as HTTP 200 with status="failed" and an error object in
+// the envelope, so the HTTP status code alone cannot be trusted: the envelope
+// is checked on every response.
+func (c *Client) get(endpoint string, params url.Values, target interface{}) error {
+	req, err := http.NewRequest("GET", fmt.Sprintf("%s/rest/%s?%s", c.BaseURL, endpoint, params.Encode()), nil)
 	if err != nil {
 		return fmt.Errorf("create request: %w", err)
 	}
@@ -26,14 +35,51 @@ func (c *Client) GetServerInfo() error {
 	}
 	defer resp.Body.Close()
 
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return fmt.Errorf("read response: %w", err)
+	}
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("unexpected status: %d, response: %s", resp.StatusCode, string(body))
+		return fmt.Errorf("unexpected status %d: %s", resp.StatusCode, responseSnippet(body))
 	}
 
-	// Consume body for connection reuse
-	io.Copy(io.Discard, resp.Body)
-	return nil
+	var envelope struct {
+		SubsonicResponse struct {
+			Status string         `json:"status"`
+			Error  *subsonicError `json:"error"`
+		} `json:"subsonic-response"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return fmt.Errorf("decode response: %w", err)
+	}
+	if e := envelope.SubsonicResponse.Error; e != nil {
+		return fmt.Errorf("server error %d: %s", e.Code, e.Message)
+	}
+	if envelope.SubsonicResponse.Status == "failed" {
+		return fmt.Errorf("server reported failure without detail")
+	}
+	if envelope.SubsonicResponse.Status != "ok" {
+		return fmt.Errorf("unexpected response status %q", envelope.SubsonicResponse.Status)
+	}
+	return json.Unmarshal(body, target)
+}
+
+// responseSnippet truncates a response body for error messages.
+func responseSnippet(b []byte) string {
+	const max = 512
+	if len(b) > max {
+		return string(b[:max]) + "..."
+	}
+	return string(b)
+}
+
+func (c *Client) GetServerInfo() error {
+	params, err := c.buildParams(map[string]string{})
+	if err != nil {
+		return fmt.Errorf("build params: %w", err)
+	}
+	var result struct{}
+	return c.get("ping.view", params, &result)
 }
 
 func (c *Client) SearchSongs(query string, count int) ([]Song, error) {
@@ -48,22 +94,6 @@ func (c *Client) SearchSongs(query string, count int) ([]Song, error) {
 		return nil, fmt.Errorf("build params: %w", err)
 	}
 
-	req, err := http.NewRequest("GET", fmt.Sprintf("%s/rest/search3.view?%s", c.BaseURL, params.Encode()), nil)
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-
-	resp, err := c.HttpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("unexpected status: %d, response: %s", resp.StatusCode, string(body))
-	}
-
 	var result struct {
 		SubsonicResponse struct {
 			SearchResult3 struct {
@@ -71,17 +101,18 @@ func (c *Client) SearchSongs(query string, count int) ([]Song, error) {
 			} `json:"searchResult3"`
 		} `json:"subsonic-response"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := c.get("search3.view", params, &result); err != nil {
 		return nil, err
 	}
-
 	return result.SubsonicResponse.SearchResult3.Songs, nil
 }
 
 func (c *Client) GetPlayURL(songID string) string {
+	// No format param: stream the original file. Forcing format=mp3 would make
+	// the server transcode lossless sources, burning server CPU and degrading
+	// audio quality for no benefit (mpv plays the original container natively).
 	params, err := c.buildParams(map[string]string{
-		"id":     songID,
-		"format": "mp3",
+		"id": songID,
 	})
 	if err != nil {
 		log.Printf("GetPlayURL buildParams error: %v", err)
@@ -103,22 +134,6 @@ func (c *Client) GetAlbumList2(albumType string, size, offset int) ([]AlbumID3, 
 		return nil, fmt.Errorf("build params: %w", err)
 	}
 
-	req, err := http.NewRequest("GET", fmt.Sprintf("%s/rest/getAlbumList2?%s", c.BaseURL, params.Encode()), nil)
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-
-	resp, err := c.HttpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("unexpected status: %d, response: %s", resp.StatusCode, string(body))
-	}
-
 	var result struct {
 		SubsonicResponse struct {
 			AlbumList2 struct {
@@ -126,10 +141,9 @@ func (c *Client) GetAlbumList2(albumType string, size, offset int) ([]AlbumID3, 
 			} `json:"albumList2"`
 		} `json:"subsonic-response"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
+	if err := c.get("getAlbumList2", params, &result); err != nil {
+		return nil, err
 	}
-
 	return result.SubsonicResponse.AlbumList2.Albums, nil
 }
 
@@ -141,22 +155,6 @@ func (c *Client) GetAlbum(albumID string) ([]Song, error) {
 		return nil, fmt.Errorf("build params: %w", err)
 	}
 
-	req, err := http.NewRequest("GET", fmt.Sprintf("%s/rest/getAlbum?%s", c.BaseURL, params.Encode()), nil)
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-
-	resp, err := c.HttpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("unexpected status: %d, response: %s", resp.StatusCode, string(body))
-	}
-
 	var result struct {
 		SubsonicResponse struct {
 			Album struct {
@@ -164,10 +162,9 @@ func (c *Client) GetAlbum(albumID string) ([]Song, error) {
 			} `json:"album"`
 		} `json:"subsonic-response"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
+	if err := c.get("getAlbum", params, &result); err != nil {
+		return nil, err
 	}
-
 	return result.SubsonicResponse.Album.Songs, nil
 }
 

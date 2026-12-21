@@ -14,11 +14,14 @@ import (
 	"github.com/yhkl-dev/NaviCLI/domain"
 )
 
+// coverClient is shared by all cover fetches: one client keeps connections
+// warm across songs instead of dialing fresh for every fetch.
+var coverClient = &http.Client{Timeout: 8 * time.Second}
+
 // fetchCover downloads and decodes the cover art at url into an image. The
 // response body is capped at 4 MB so a malformed server cannot exhaust memory.
 func fetchCover(url string) (image.Image, error) {
-	client := &http.Client{Timeout: 8 * time.Second}
-	resp, err := client.Get(url)
+	resp, err := coverClient.Get(url)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +231,7 @@ func (a *App) coverText() string {
 // nowPlaying builds the left "Now Playing" panel text: cover (if loaded),
 // then track metadata. Live state lives in the bottom strip.
 func (a *App) nowPlaying(track domain.Song, extra string) string {
-	return FormatSongInfo(track, a.leftPanelTextWidth(), a.coverText(), extra)
+	return FormatSongInfo(track, a.coverText(), extra)
 }
 
 // nowPlayingText rebuilds the now-playing panel for the current song. Called

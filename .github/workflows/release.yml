@@ -10,7 +10,33 @@ permissions:
   contents: write
 
 jobs:
+  # Gate: never bump and release if the code does not build and pass tests.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # go-mpv uses cgo; the player packages need libmpv headers to build.
+      - name: Install libmpv
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmpv-dev libgl1-mesa-dev
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
+
   bump-version:
+    needs: test
     runs-on: ubuntu-latest
     if: "!contains(github.event.head_commit.message, 'chore: bump to v')"
     outputs:
