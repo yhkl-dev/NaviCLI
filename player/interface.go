@@ -11,7 +11,7 @@ type Player interface {
 	Play(url string) error
 
 	// Pause toggles the pause state
-	Pause() (int, error)
+	Pause() error
 
 	// Stop stops playback completely
 	Stop() error
@@ -40,8 +40,3 @@ type Player interface {
 	// Cleanup performs cleanup operations (termination, resource release)
 	Cleanup()
 }
-
-// PlayerConstants defines player state constants
-const (
-	PlayerError = iota + 3
-)

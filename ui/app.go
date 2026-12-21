@@ -309,14 +309,6 @@ func (a *App) updateSortTitle() {
 	}
 }
 
-func (a *App) leftPanelTextWidth() int {
-	w := a.getTerminalWidth() / 4
-	if w < 24 {
-		w = 24
-	}
-	return w - 4
-}
-
 // getTerminalSize returns the terminal width and height in one shot, cached for
 // 1s. It tries `stty size` (one subprocess for both dimensions, reading the tty
 // on stdin), falling back to `tput cols`/`tput lines`, then 80x24.
@@ -688,7 +680,7 @@ func (a *App) onAudioDeviceDisconnected() {
 		return
 	}
 
-	_, err = a.player.Pause()
+	err = a.player.Pause()
 	if err != nil {
 		log.Printf("Failed to pause on device disconnect: %v", err)
 		return

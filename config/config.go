@@ -18,7 +18,6 @@ type ServerConfig struct {
 type UIConfig struct {
 	PageSize         int `mapstructure:"page_size"`
 	ProgressBarWidth int `mapstructure:"progress_bar_width"`
-	MaxColumnWidth   int `mapstructure:"max_column_width"`
 }
 
 type PlayerConfig struct {
@@ -39,7 +38,6 @@ func DefaultConfig() *Config {
 		UI: UIConfig{
 			PageSize:         20,
 			ProgressBarWidth: 30,
-			MaxColumnWidth:   40,
 		},
 		Player: PlayerConfig{
 			HTTPTimeout: 30,

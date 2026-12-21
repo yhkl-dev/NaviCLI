@@ -31,3 +31,5 @@ go.work.sum
 # .idea/
 # .vscode/
 navicli
+# Default `go build` output name on case-sensitive filesystems
+NaviCLI

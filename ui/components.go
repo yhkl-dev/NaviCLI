@@ -284,7 +284,7 @@ func (a *App) handleSpaceKey() {
 			return
 		}
 
-		_, err := a.player.Pause()
+		err := a.player.Pause()
 		if err != nil {
 			return
 		}

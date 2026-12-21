@@ -16,7 +16,6 @@ func Load() (*Config, error) {
 	defaults := DefaultConfig()
 	viper.SetDefault("ui.page_size", defaults.UI.PageSize)
 	viper.SetDefault("ui.progress_bar_width", defaults.UI.ProgressBarWidth)
-	viper.SetDefault("ui.max_column_width", defaults.UI.MaxColumnWidth)
 	viper.SetDefault("player.http_timeout", defaults.Player.HTTPTimeout)
 	viper.SetDefault("client.id", defaults.Client.ID)
 	viper.SetDefault("client.api_version", defaults.Client.APIVersion)

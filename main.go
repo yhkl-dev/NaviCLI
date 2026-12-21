@@ -33,7 +33,6 @@ func main() {
 		cfg.Server.Password,
 		cfg.Client.ID,
 		cfg.Client.APIVersion,
-		cfg.UI.PageSize,
 		cfg.Player.GetHTTPTimeout(),
 	)
 

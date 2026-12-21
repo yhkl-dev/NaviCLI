@@ -228,7 +228,7 @@ func (a *App) coverText() string {
 // nowPlaying builds the left "Now Playing" panel text: cover (if loaded),
 // then track metadata. Live state lives in the bottom strip.
 func (a *App) nowPlaying(track domain.Song, extra string) string {
-	return FormatSongInfo(track, a.leftPanelTextWidth(), a.coverText(), extra)
+	return FormatSongInfo(track, a.coverText(), extra)
 }
 
 // nowPlayingText rebuilds the now-playing panel for the current song. Called

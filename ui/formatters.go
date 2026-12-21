@@ -98,8 +98,7 @@ func CreateTrackExtras(track domain.Song) string {
 // thumbnail (when loaded), a bold title, then the per-field metadata block
 // (extra). Live state lives in the bottom strip and connection in the title
 // bar, so nothing is shown twice.
-func FormatSongInfo(track domain.Song, panelWidth int, cover, extra string) string {
-	_ = panelWidth
+func FormatSongInfo(track domain.Song, cover, extra string) string {
 	coverSection := ""
 	if cover != "" {
 		coverSection = cover + "\n"
