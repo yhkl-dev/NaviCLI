@@ -317,8 +317,12 @@ func (a *App) handleExit() {
 
 func (a *App) performSearch(query string) {
 	if !a.isSearchMode {
+		// Snapshot the full list under the lock: loadMusic may still be
+		// writing totalSongs from its goroutine.
+		a.songsMu.RLock()
 		a.originalSongs = make([]domain.Song, len(a.totalSongs))
 		copy(a.originalSongs, a.totalSongs)
+		a.songsMu.RUnlock()
 		a.isSearchMode = true
 	}
 

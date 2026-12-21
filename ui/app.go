@@ -53,6 +53,7 @@ type App struct {
 	serverConnected  atomic.Bool
 	playingUpdateMu  sync.Mutex
 	songsMu          sync.RWMutex
+	termMu           sync.Mutex // guards the terminal size cache below
 	cachedTermWidth  int
 	lastWidthCheck   time.Time
 	cachedTermHeight int
@@ -318,7 +319,13 @@ func (a *App) leftPanelTextWidth() int {
 // getTerminalSize returns the terminal width and height in one shot, cached for
 // 1s. It tries `stty size` (one subprocess for both dimensions, reading the tty
 // on stdin), falling back to `tput cols`/`tput lines`, then 80x24.
+//
+// Callers span goroutines (the resize poller, the tview event loop, cover
+// fetches), so the cache is guarded by termMu.
 func (a *App) getTerminalSize() (int, int) {
+	a.termMu.Lock()
+	defer a.termMu.Unlock()
+
 	if time.Since(a.lastWidthCheck) < time.Second && a.cachedTermWidth > 0 {
 		return a.cachedTermWidth, a.cachedTermHeight
 	}
