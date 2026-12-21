@@ -328,32 +328,46 @@ func (a *App) performSearch(query string) {
 		a.songsMu.RUnlock()
 		a.isSearchMode = true
 	}
+	a.searchSeq++
+	req := a.searchSeq
 
 	go func() {
 		songs, err := a.library.SearchSongs(query, 100)
 		if err != nil {
 			a.tviewApp.QueueUpdateDraw(func() {
+				if !a.isSearchMode || a.searchSeq != req {
+					return
+				}
 				a.statusBar.SetText(fmt.Sprintf("["+tagDanger+"]Search failed: %v", err))
 			})
 			return
 		}
 
 		a.tviewApp.QueueUpdateDraw(func() {
-			a.songsMu.Lock()
-			a.totalSongs = songs
-			a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
-			if a.totalPages == 0 {
-				a.totalPages = 1
-			}
-			a.currentPage = 1
-			a.songsMu.Unlock()
-			a.SortSongs()
-			a.renderSongTable()
-			a.updateStatusWithPageInfo()
-			a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
-			a.tviewApp.SetFocus(a.songTable)
+			a.applySearchResult(req, songs)
 		})
 	}()
+}
+
+// applySearchResult installs search results on the UI goroutine, ignoring a
+// response that was superseded by a clear or a newer search.
+func (a *App) applySearchResult(req uint64, songs []domain.Song) {
+	if !a.isSearchMode || a.searchSeq != req {
+		return
+	}
+	a.songsMu.Lock()
+	a.totalSongs = songs
+	a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
+	if a.totalPages == 0 {
+		a.totalPages = 1
+	}
+	a.currentPage = 1
+	a.songsMu.Unlock()
+	a.SortSongs()
+	a.renderSongTable()
+	a.updateStatusWithPageInfo()
+	a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
+	a.tviewApp.SetFocus(a.songTable)
 }
 
 func (a *App) clearSearch() {
@@ -368,10 +382,14 @@ func (a *App) clearSearch() {
 		}
 		a.originalSongs = nil
 		a.isSearchMode = false
+		a.searchSeq++
 
 		a.songsMu.Lock()
 		a.totalSongs = songs
 		a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
+		if a.totalPages == 0 {
+			a.totalPages = 1
+		}
 		a.currentPage = 1
 		a.songsMu.Unlock()
 
@@ -471,11 +489,19 @@ func (a *App) updateProgressBar() {
 
 			currentSong, _, isPlaying, isLoading := a.state.GetState()
 			if isLoading {
+				a.idleStreak = 0
+				a.playbackFailed = false
 				continue
 			}
 
 			if !isPlaying {
 				a.idleStreak = 0
+				if a.playbackFailed {
+					if currentSong != nil {
+						a.updateBottomBar(0, "0:00", FormatDuration(currentSong.Duration), 0, "["+tagDanger+"]Playback failed", "◷")
+					}
+					continue
+				}
 				if currentSong != nil {
 					a.updatePausedDisplay(currentSong)
 				} else {
@@ -484,9 +510,12 @@ func (a *App) updateProgressBar() {
 				continue
 			}
 
+			a.playbackFailed = false
+
 			if a.detectDeadPlayback() {
 				// Stream died without an END_FILE event: stop pretending.
 				a.state.SetPlaying(false)
+				a.playbackFailed = true
 				if currentSong != nil {
 					a.updateBottomBar(0, "0:00", FormatDuration(currentSong.Duration), 0, "["+tagDanger+"]Playback failed", "◷")
 				}

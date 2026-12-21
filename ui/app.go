@@ -47,6 +47,7 @@ type App struct {
 	searchInput   *tview.InputField
 	helpView      *HelpView
 	isSearchMode  bool
+	searchSeq     uint64 // increments per search; late responses with an old seq are ignored
 	originalSongs []domain.Song
 	// pendingSongs holds a library refresh that landed while the user was
 	// searching (swapping the list would clobber search results). clearSearch
@@ -54,10 +55,10 @@ type App struct {
 	pendingSongs []domain.Song
 	audioMonitor *device.AudioMonitor
 	tickCount    atomic.Int64
-	// idleStreak counts consecutive ticks mpv reported idle (nothing loaded)
-	// while the UI believes playback is active. Only touched by the
-	// updateProgressBar goroutine, so it needs no lock.
+	// idleStreak and playbackFailed are only touched by the updateProgressBar
+	// goroutine, so they need no lock.
 	idleStreak       int
+	playbackFailed   bool
 	serverConnected  atomic.Bool
 	playingUpdateMu  sync.Mutex
 	songsMu          sync.RWMutex
@@ -148,18 +149,19 @@ func (a *App) loadMusic() {
 	songs, err := a.library.GetAllSongs()
 	if err != nil {
 		log.Printf("library refresh failed: %v", err)
-		if !hasCache {
-			a.tviewApp.QueueUpdateDraw(func() {
-				if a.statusBar != nil {
-					a.statusBar.SetText("[" + tagDanger + "]Failed to load music: " + err.Error())
-				}
-			})
-		}
+		a.tviewApp.QueueUpdateDraw(func() {
+			if a.statusBar != nil {
+				a.statusBar.SetText("[" + tagDanger + "]Failed to load music: " + err.Error())
+			}
+		})
 		return
 	}
 
+	// Copy before handing the slice to the UI: the event loop sorts totalSongs
+	// in place, so marshaling the live slice in SaveSongsCache would race.
+	cacheSongs := append([]domain.Song(nil), songs...)
 	a.setSongs(songs)
-	a.library.SaveSongsCache(songs)
+	a.library.SaveSongsCache(cacheSongs)
 }
 
 // setSongs replaces the song list and redraws on the UI goroutine. Running on

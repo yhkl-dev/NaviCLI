@@ -101,3 +101,15 @@ func TestLoadZeroTimeout(t *testing.T) {
 		t.Fatalf("want timeout error, got %v", err)
 	}
 }
+
+func TestLoadInvalidPageSize(t *testing.T) {
+	for _, size := range []string{"0", "-5"} {
+		t.Run(size, func(t *testing.T) {
+			setupConfig(t, "[server]\nurl = \"http://h:1\"\nusername = \"u\"\npassword = \"p\"\n[ui]\npage_size = "+size+"\n")
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), "ui.page_size") {
+				t.Fatalf("want page_size error for %s, got %v", size, err)
+			}
+		})
+	}
+}

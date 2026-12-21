@@ -126,3 +126,16 @@ func TestFailedWithoutDetail(t *testing.T) {
 		t.Fatal("want error for failed status without detail, got nil")
 	}
 }
+
+func TestMissingEnvelopeStatus(t *testing.T) {
+	for _, body := range []string{`{}`, `null`, `{"subsonic-response":{}}`} {
+		t.Run(body, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(body))
+			})
+			if err := c.GetServerInfo(); err == nil {
+				t.Fatalf("want error for body %s, got nil", body)
+			}
+		})
+	}
+}

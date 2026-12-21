@@ -17,7 +17,7 @@ type SubsonicLibrary struct {
 func NewSubsonicLibrary(client *subsonic.Client) *SubsonicLibrary {
 	return &SubsonicLibrary{
 		client: client,
-		cache:  newSongCache(),
+		cache:  newSongCache(client.BaseURL, client.Username),
 	}
 }
 

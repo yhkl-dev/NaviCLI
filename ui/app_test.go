@@ -151,3 +151,35 @@ func TestGetCurrentPageData(t *testing.T) {
 		t.Fatalf("page past end: got %d songs, want 0", len(got))
 	}
 }
+
+func TestApplySearchResultIgnoresStale(t *testing.T) {
+	a := &App{
+		tviewApp:    tview.NewApplication(),
+		pageSize:    20,
+		sortMode:    1,
+		state:       domain.NewPlayerState(),
+		searchInput: tview.NewInputField(),
+		songTable:   tview.NewTable(),
+	}
+	a.totalSongs = []domain.Song{{ID: "orig", Title: "Orig"}}
+
+	// A response after clearSearch (isSearchMode false) must not clobber.
+	a.searchSeq = 5
+	a.applySearchResult(5, []domain.Song{{ID: "late", Title: "Late"}})
+	if len(a.totalSongs) != 1 || a.totalSongs[0].ID != "orig" {
+		t.Fatalf("stale result applied after clear: %+v", a.totalSongs)
+	}
+
+	// An older request must not clobber a newer active search.
+	a.isSearchMode = true
+	a.searchSeq = 6
+	a.applySearchResult(5, []domain.Song{{ID: "old", Title: "Old"}})
+	if len(a.totalSongs) != 1 || a.totalSongs[0].ID != "orig" {
+		t.Fatalf("older search result applied: %+v", a.totalSongs)
+	}
+
+	a.applySearchResult(6, []domain.Song{{ID: "new", Title: "New"}})
+	if len(a.totalSongs) != 1 || a.totalSongs[0].ID != "new" {
+		t.Fatalf("current search result not applied: %+v", a.totalSongs)
+	}
+}

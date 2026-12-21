@@ -94,3 +94,30 @@ func TestSongCacheSaveReplacesAndLeavesNoTemp(t *testing.T) {
 		t.Fatalf("latest save should win: %+v", got)
 	}
 }
+
+func TestSongCacheKeyedByServerAndUser(t *testing.T) {
+	dir := t.TempDir()
+	alice := &songCache{dir: dir, name: cacheFileName("http://a:4533", "alice")}
+	bob := &songCache{dir: dir, name: cacheFileName("http://a:4533", "bob")}
+
+	alice.save([]domain.Song{{ID: "a"}})
+	bob.save([]domain.Song{{ID: "b"}})
+
+	if got := alice.load(); len(got) != 1 || got[0].ID != "a" {
+		t.Fatalf("alice cache: %+v", got)
+	}
+	if got := bob.load(); len(got) != 1 || got[0].ID != "b" {
+		t.Fatalf("bob cache: %+v", got)
+	}
+}
+
+func TestSongCacheEmptySaveClearsStale(t *testing.T) {
+	dir := t.TempDir()
+	c := &songCache{dir: dir}
+	c.save([]domain.Song{{ID: "1", Title: "Stale"}})
+	c.save(nil)
+
+	if got := c.load(); got != nil {
+		t.Fatalf("empty save should clear stale cache, got %+v", got)
+	}
+}

@@ -1,6 +1,8 @@
 package library
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"os"
@@ -17,10 +19,11 @@ const cacheVersion = 1
 // when the server responds. A missing, corrupt, or outdated file is simply a
 // cache miss — never fatal.
 type songCache struct {
-	dir string
+	dir  string
+	name string
 }
 
-func newSongCache() *songCache {
+func newSongCache(serverURL, username string) *songCache {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return nil
@@ -30,7 +33,14 @@ func newSongCache() *songCache {
 		log.Printf("library cache dir: %v", err)
 		return nil
 	}
-	return &songCache{dir: dir}
+	return &songCache{dir: dir, name: cacheFileName(serverURL, username)}
+}
+
+// cacheFileName scopes the cache to one server/account so switching configs
+// cannot display another library's songs.
+func cacheFileName(serverURL, username string) string {
+	sum := sha256.Sum256([]byte(serverURL + "\x00" + username))
+	return "library-" + hex.EncodeToString(sum[:8]) + ".json"
 }
 
 type cacheFile struct {
@@ -39,7 +49,13 @@ type cacheFile struct {
 	Songs   []domain.Song `json:"songs"`
 }
 
-func (c *songCache) path() string { return filepath.Join(c.dir, "library.json") }
+func (c *songCache) path() string {
+	name := c.name
+	if name == "" {
+		name = "library.json"
+	}
+	return filepath.Join(c.dir, name)
+}
 
 // load returns the cached songs, or nil on any miss (no file, corrupt JSON,
 // version mismatch, empty list).
@@ -62,10 +78,10 @@ func (c *songCache) load() []domain.Song {
 }
 
 // save writes songs atomically (temp file + rename) so a crash mid-write
-// cannot leave a truncated library behind. A nil cache or empty list is a
-// no-op: an empty library is more likely a server hiccup than the truth.
+// cannot leave a truncated library behind. An empty list is still written so
+// an emptied library replaces stale cached songs; load treats empty as a miss.
 func (c *songCache) save(songs []domain.Song) {
-	if c == nil || len(songs) == 0 {
+	if c == nil {
 		return
 	}
 	data, err := json.Marshal(cacheFile{

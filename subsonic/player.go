@@ -58,6 +58,9 @@ func (c *Client) get(endpoint string, params url.Values, target interface{}) err
 	if envelope.SubsonicResponse.Status == "failed" {
 		return fmt.Errorf("server reported failure without detail")
 	}
+	if envelope.SubsonicResponse.Status != "ok" {
+		return fmt.Errorf("unexpected response status %q", envelope.SubsonicResponse.Status)
+	}
 	return json.Unmarshal(body, target)
 }
 

@@ -50,6 +50,9 @@ func Load() (*Config, error) {
 	if cfg.Player.HTTPTimeout <= 0 {
 		return nil, fmt.Errorf("player.http_timeout must be greater than 0 (got %d)", cfg.Player.HTTPTimeout)
 	}
+	if cfg.UI.PageSize <= 0 {
+		return nil, fmt.Errorf("ui.page_size must be greater than 0 (got %d)", cfg.UI.PageSize)
+	}
 
 	return &cfg, nil
 }
