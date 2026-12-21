@@ -462,10 +462,20 @@ func (a *App) updateProgressBar() {
 			}
 
 			if !isPlaying {
+				a.idleStreak = 0
 				if currentSong != nil {
 					a.updatePausedDisplay(currentSong)
 				} else {
 					a.updateIdleDisplay()
+				}
+				continue
+			}
+
+			if a.detectDeadPlayback() {
+				// Stream died without an END_FILE event: stop pretending.
+				a.state.SetPlaying(false)
+				if currentSong != nil {
+					a.updateBottomBar(0, "0:00", FormatDuration(currentSong.Duration), 0, "["+tagDanger+"]Playback failed", "◷")
 				}
 				continue
 			}

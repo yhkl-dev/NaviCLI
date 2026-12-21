@@ -1,10 +1,71 @@
 package ui
 
 import (
+	"errors"
 	"testing"
 
+	"github.com/wildeyedskies/go-mpv/mpv"
 	"github.com/yhkl-dev/NaviCLI/domain"
 )
+
+// stubPlayer is the minimum player.Player implementation for unit tests.
+type stubPlayer struct {
+	loaded bool
+	err    error
+}
+
+func (s *stubPlayer) Play(url string) error                  { return nil }
+func (s *stubPlayer) Pause() error                           { return nil }
+func (s *stubPlayer) Stop() error                            { return nil }
+func (s *stubPlayer) GetProgress() (float64, float64, error) { return 0, 0, nil }
+func (s *stubPlayer) GetVolume() (float64, error)            { return 0, nil }
+func (s *stubPlayer) SetVolume(volume float64) error         { return nil }
+func (s *stubPlayer) Seek(seconds float64) error             { return nil }
+func (s *stubPlayer) IsPaused() (bool, error)                { return false, nil }
+func (s *stubPlayer) IsSongLoaded() (bool, error)            { return s.loaded, s.err }
+func (s *stubPlayer) Cleanup()                               {}
+
+func (s *stubPlayer) EventChannel() <-chan *mpv.Event {
+	ch := make(chan *mpv.Event)
+	close(ch)
+	return ch
+}
+
+func TestDetectDeadPlayback(t *testing.T) {
+	p := &stubPlayer{loaded: true}
+	a := &App{player: p}
+
+	for i := 0; i < 5; i++ {
+		if a.detectDeadPlayback() {
+			t.Fatal("loaded song must not be flagged dead")
+		}
+	}
+
+	// A dead stream: idle on three consecutive ticks, not before.
+	p.loaded = false
+	if a.detectDeadPlayback() {
+		t.Fatal("first idle tick must not flag dead (track transitions are brief)")
+	}
+	if a.detectDeadPlayback() {
+		t.Fatal("second idle tick must not flag dead")
+	}
+	if !a.detectDeadPlayback() {
+		t.Fatal("third consecutive idle tick must flag dead")
+	}
+
+	// A song loading again resets the streak.
+	p.loaded = true
+	if a.detectDeadPlayback() {
+		t.Fatal("song loaded again: streak must reset, not flag")
+	}
+
+	// Query errors are conservative: never flag dead on an unreadable player.
+	p.loaded = false
+	p.err = errors.New("mpv gone")
+	if a.detectDeadPlayback() {
+		t.Fatal("player error must not flag dead")
+	}
+}
 
 func TestGetCurrentPageData(t *testing.T) {
 	a := &App{pageSize: 20}

@@ -40,16 +40,20 @@ type App struct {
 	pageSize    int
 	totalPages  int
 
-	rootFlex         *tview.Flex
-	songTable        *tview.Table
-	statusBar        *tview.TextView
-	progressBar      *tview.TextView
-	searchInput      *tview.InputField
-	helpView         *HelpView
-	isSearchMode     bool
-	originalSongs    []domain.Song
-	audioMonitor     *device.AudioMonitor
-	tickCount        atomic.Int64
+	rootFlex      *tview.Flex
+	songTable     *tview.Table
+	statusBar     *tview.TextView
+	progressBar   *tview.TextView
+	searchInput   *tview.InputField
+	helpView      *HelpView
+	isSearchMode  bool
+	originalSongs []domain.Song
+	audioMonitor  *device.AudioMonitor
+	tickCount     atomic.Int64
+	// idleStreak counts consecutive ticks mpv reported idle (nothing loaded)
+	// while the UI believes playback is active. Only touched by the
+	// updateProgressBar goroutine, so it needs no lock.
+	idleStreak       int
 	serverConnected  atomic.Bool
 	playingUpdateMu  sync.Mutex
 	songsMu          sync.RWMutex
@@ -506,6 +510,21 @@ func (a *App) playPreviousSong() {
 	}
 
 	go a.playSongAtIndex(prevIndex)
+}
+
+// detectDeadPlayback returns true when mpv has reported idle (nothing loaded)
+// for 3 consecutive ticks while the UI believes playback is active: a stream
+// that 404s or a dropped connection ends without an END_FILE event, leaving
+// the UI stuck on PLAYING forever. The streak absorbs the brief idle between
+// two files during a normal track transition.
+func (a *App) detectDeadPlayback() bool {
+	loaded, err := a.player.IsSongLoaded()
+	if err != nil || loaded {
+		a.idleStreak = 0
+		return false
+	}
+	a.idleStreak++
+	return a.idleStreak >= 3
 }
 
 // volumeUp increases the volume by 5%
