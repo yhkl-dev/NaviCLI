@@ -152,6 +152,28 @@ func TestGetCurrentPageData(t *testing.T) {
 	}
 }
 
+func TestPlayNextSongStopsAtEndOfLibrary(t *testing.T) {
+	a := &App{repeatMode: repeatOff}
+	a.totalSongs = []domain.Song{{ID: "1"}, {ID: "2"}}
+
+	// Simulate the last song playing: END_FILE arrives, repeat is off, and
+	// playback must stop cleanly instead of leaving the UI claiming
+	// PLAYING (which the dead-stream detector would relabel as a failure).
+	a.state = domain.NewPlayerState()
+	a.state.SetCurrentSong(&a.totalSongs[1], 1)
+	a.state.SetPlaying(true)
+
+	a.playNextSong()
+
+	_, idx, playing, _ := a.state.GetState()
+	if playing {
+		t.Fatal("end of library must clear playing state")
+	}
+	if idx != -1 {
+		t.Fatalf("end of library must clear current song, got index %d", idx)
+	}
+}
+
 func TestApplySearchResultIgnoresStale(t *testing.T) {
 	a := &App{
 		tviewApp:    tview.NewApplication(),

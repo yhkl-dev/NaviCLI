@@ -491,6 +491,11 @@ func (a *App) playNextSong() {
 	a.songsMu.RUnlock()
 	if nextIndex >= n {
 		if repeat == repeatOff {
+			// End of library: playback genuinely stopped. Clear the player
+			// state so the dead-stream detector does not mislabel a normal
+			// finish as a failure three ticks later.
+			a.state.SetPlaying(false)
+			a.state.SetCurrentSong(nil, -1)
 			return
 		}
 		nextIndex = 0
