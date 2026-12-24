@@ -112,6 +112,14 @@ func (a *App) setupSearchInput() {
 	})
 }
 
+// resetSearchInput empties the search box and its highlight. Called when a
+// search is cleared and when a playlist takes the screen, so no stale query
+// text lingers under the new list.
+func (a *App) resetSearchInput() {
+	a.searchInput.SetText("")
+	a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
+}
+
 func (a *App) setupInputHandlers() {
 	a.songTable.SetSelectedFunc(func(row, column int) {
 		if row >= 0 {
@@ -263,6 +271,14 @@ func (a *App) setupGlobalInputHandler() {
 			return a.playlistView.HandleKey(event)
 		}
 
+		// The search box must receive typing: the global bindings below would
+		// otherwise consume every bound rune (L, n, s, ...) before InputField
+		// sees it. ESC / Down / Tab are handled by searchInput's own
+		// InputCapture; Ctrl+C falls through to tview, which stops the app.
+		if a.tviewApp.GetFocus() == a.searchInput {
+			return event
+		}
+
 		if a.keyBindings.HandleKey(event) {
 			return nil
 		}
@@ -370,8 +386,7 @@ func (a *App) clearSearch() {
 	if a.isSearchMode {
 		a.returnToLibrary()
 	}
-	a.searchInput.SetText("")
-	a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
+	a.resetSearchInput()
 }
 
 func (a *App) renderSongTable() {

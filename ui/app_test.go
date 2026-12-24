@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 	"github.com/wildeyedskies/go-mpv/mpv"
 	"github.com/yhkl-dev/NaviCLI/domain"
@@ -124,6 +125,24 @@ func TestClearSearchReturnsToLibrary(t *testing.T) {
 	// is the live librarySongs, not a pre-search snapshot.
 	if len(a.totalSongs) != 2 || a.totalSongs[0].ID != "l1" || a.totalSongs[1].ID != "l2" {
 		t.Fatalf("library not restored: %+v", a.totalSongs)
+	}
+}
+
+// TestSearchInputReceivesBoundRunes guards the fix for bound runes being
+// swallowed by the global input handler before the search box sees them
+// (e.g. typing "L" in a query used to open the playlist modal). 'g' and 'a'
+// are unbound controls.
+func TestSearchInputReceivesBoundRunes(t *testing.T) {
+	a := newListTestApp()
+	a.keyBindings = NewKeyBindingManager()
+	a.setupInputHandlers()
+	a.tviewApp.SetFocus(a.searchInput)
+
+	capture := a.tviewApp.GetInputCapture()
+	for _, r := range []rune{'L', 'n', 's', 'g', 'a'} {
+		if capture(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone)) == nil {
+			t.Fatalf("rune %q consumed before reaching the search box", r)
+		}
 	}
 }
 

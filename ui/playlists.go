@@ -201,6 +201,7 @@ func (pv *PlaylistView) openPlaylist(p domain.Playlist) {
 func (a *App) applyPlaylist(pl *domain.Playlist, songs []domain.Song) {
 	a.isSearchMode = false
 	a.searchSeq++ // drop in-flight search responses
+	a.resetSearchInput()
 	a.songsMu.Lock()
 	a.sortMode = len(sortModes) - 1 // Default
 	a.songsMu.Unlock()

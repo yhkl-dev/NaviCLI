@@ -197,7 +197,8 @@ navicli
 5. Press `ESC` to return to the library
 
 Playlist support is read-only for now: creating, editing, or reordering
-playlists is not supported yet.
+playlists is not supported yet. Opening a playlist switches the sort mode
+to `Default`; press `s` to change it after returning to the library.
 
 ### Display Information
 
