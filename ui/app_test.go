@@ -9,57 +9,122 @@ import (
 	"github.com/yhkl-dev/NaviCLI/domain"
 )
 
-func TestClearSearchPrefersPendingRefresh(t *testing.T) {
-	newTestApp := func() *App {
-		return &App{
-			pageSize:    20,
-			sortMode:    1, // Title
-			state:       domain.NewPlayerState(),
-			searchInput: tview.NewInputField(),
-			songTable:   tview.NewTable(),
-		}
+// newListTestApp builds an App with just enough wiring for the list-model
+// functions (showList/applyPlaylist/clearSearch) to run off the event loop.
+func newListTestApp() *App {
+	return &App{
+		tviewApp:    tview.NewApplication(),
+		pageSize:    20,
+		sortMode:    1, // Title, like NewApp
+		state:       domain.NewPlayerState(),
+		searchInput: tview.NewInputField(),
+		songTable:   tview.NewTable(),
+	}
+}
+
+func TestOpenPlaylistKeepsOrder(t *testing.T) {
+	a := newListTestApp()
+	pl := domain.Playlist{ID: "pl1", Name: "Road Trip", SongCount: 3}
+	// Deliberately unsorted source: a playlist plays top to bottom.
+	songs := []domain.Song{
+		{ID: "3", Title: "C", Album: "Z"},
+		{ID: "1", Title: "A", Album: "Y"},
+		{ID: "2", Title: "B", Album: "X"},
 	}
 
-	// A refresh that landed during the search must win over the pre-search
-	// snapshot: on a first run (no cache) the snapshot can be empty because
-	// the library had not finished loading when the search started.
-	t.Run("pending refresh applied and sorted", func(t *testing.T) {
-		a := newTestApp()
-		a.isSearchMode = true
-		a.originalSongs = []domain.Song{{ID: "old", Title: "Old"}}
-		a.pendingSongs = []domain.Song{
-			{ID: "3", Title: "C"},
-			{ID: "1", Title: "A"},
-			{ID: "2", Title: "B"},
-		}
+	a.applyPlaylist(&pl, songs)
 
-		a.clearSearch()
+	if a.sortMode != len(sortModes)-1 {
+		t.Fatalf("opening a playlist must select the Default sort mode, got %d", a.sortMode)
+	}
+	if len(a.totalSongs) != 3 || a.totalSongs[0].ID != "3" || a.totalSongs[2].ID != "2" {
+		t.Fatalf("playlist order not preserved: %+v", a.totalSongs)
+	}
+	if a.playlist == nil || a.playlist.ID != "pl1" {
+		t.Fatal("playlist not recorded for the title bar")
+	}
 
-		if len(a.totalSongs) != 3 || a.totalSongs[0].Title != "A" || a.totalSongs[2].Title != "C" {
-			t.Fatalf("pending refresh not applied+sorted: %+v", a.totalSongs)
-		}
-		if a.pendingSongs != nil || a.originalSongs != nil || a.isSearchMode {
-			t.Fatal("search state not fully reset")
-		}
-		if a.currentPage != 1 || a.totalPages != 1 {
-			t.Fatalf("page not reset: %d/%d", a.currentPage, a.totalPages)
-		}
-	})
+	// Shuffle to Random, then back to Default: the source order must survive
+	// untouched because sorting works on a derived copy.
+	a.sortMode = 0 // Random
+	a.refreshList()
 
-	t.Run("falls back to original snapshot", func(t *testing.T) {
-		a := newTestApp()
-		a.isSearchMode = true
-		a.originalSongs = []domain.Song{{ID: "1", Title: "Original"}}
+	a.sortMode = len(sortModes) - 1 // Default
+	a.refreshList()
 
-		a.clearSearch()
+	for i, s := range songs {
+		if a.totalSongs[i].ID != s.ID {
+			t.Fatalf("Default did not restore playlist order: %+v", a.totalSongs)
+		}
+	}
+}
 
-		if len(a.totalSongs) != 1 || a.totalSongs[0].ID != "1" {
-			t.Fatalf("snapshot not restored: %+v", a.totalSongs)
-		}
-		if a.pendingSongs != nil {
-			t.Fatal("pendingSongs must be cleared")
-		}
-	})
+func TestClosePlaylistUsesLatestLibrary(t *testing.T) {
+	a := newListTestApp()
+
+	a.installLibrary([]domain.Song{{ID: "l1", Title: "Old"}})
+	if len(a.totalSongs) != 1 {
+		t.Fatalf("initial library not shown: %+v", a.totalSongs)
+	}
+
+	pl := domain.Playlist{ID: "pl1", Name: "Mix"}
+	a.applyPlaylist(&pl, []domain.Song{{ID: "p1", Title: "Pl"}, {ID: "p2", Title: "Qa"}})
+
+	// A library refresh lands while the playlist is on screen: it must be
+	// recorded but not clobber the displayed playlist. (This is what the old
+	// pendingSongs snapshot papered over for searches.)
+	fresh := []domain.Song{{ID: "n1", Title: "New"}, {ID: "n2", Title: "Zzz"}}
+	a.installLibrary(fresh)
+	if a.playlist == nil {
+		t.Fatal("library refresh clobbered the open playlist")
+	}
+	if len(a.totalSongs) != 2 || a.totalSongs[0].ID != "p1" {
+		t.Fatalf("playlist display changed under refresh: %+v", a.totalSongs)
+	}
+
+	// Closing the playlist shows the latest library, back on page 1.
+	a.currentPage = 3
+	a.returnToLibrary()
+
+	if a.playlist != nil || a.isSearchMode {
+		t.Fatal("playlist state not cleared")
+	}
+	if a.currentPage != 1 {
+		t.Fatalf("page not reset: %d", a.currentPage)
+	}
+	if len(a.totalSongs) != 2 || a.totalSongs[0].ID != "n1" || a.totalSongs[1].ID != "n2" {
+		t.Fatalf("latest library not shown after close: %+v", a.totalSongs)
+	}
+}
+
+func TestClearSearchReturnsToLibrary(t *testing.T) {
+	a := newListTestApp()
+
+	lib := []domain.Song{{ID: "l1", Title: "Alpha"}, {ID: "l2", Title: "Beta"}}
+	a.installLibrary(lib)
+
+	// A search lands: results replace the library on screen.
+	results := []domain.Song{{ID: "s2", Title: "Yan"}, {ID: "s1", Title: "Zed"}}
+	a.isSearchMode = true
+	a.searchSeq = 7
+	a.applySearchResult(7, results)
+	if len(a.totalSongs) != 2 || a.totalSongs[0].ID != "s2" {
+		t.Fatalf("search results not shown: %+v", a.totalSongs)
+	}
+
+	a.clearSearch()
+
+	if a.isSearchMode {
+		t.Fatal("search mode not cleared")
+	}
+	if a.playlist != nil {
+		t.Fatal("playlist state must stay clear")
+	}
+	// The library comes back sorted under the current mode (Title), and it
+	// is the live librarySongs, not a pre-search snapshot.
+	if len(a.totalSongs) != 2 || a.totalSongs[0].ID != "l1" || a.totalSongs[1].ID != "l2" {
+		t.Fatalf("library not restored: %+v", a.totalSongs)
+	}
 }
 
 // stubPlayer is the minimum player.Player implementation for unit tests.

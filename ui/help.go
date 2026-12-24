@@ -51,7 +51,8 @@ func NewHelpView(app *App) *HelpView {
 
 [$h]Search & info[-]
   [white]/[-]           Open search
-  [white]s[-]           Sort: Random / Title / Artist / Album
+  [white]L[-]           Playlists: browse and play
+  [white]s[-]           Sort: Random / Title / Artist / Album / Default
   [white]?[-]           Show this help panel
 
 [$h]General[-]

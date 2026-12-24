@@ -22,10 +22,11 @@ A lightweight command line music player for Navidrome, written in Go.
 - Calm dark terminal UI with teal accent, braille cover art, and two-line song list
 - Play/pause/skip with real-time progress bar and spinner
 - Integrated search with in-place results (up to 100 matches)
+- Browse and play server playlists (`L` key, read-only)
 - Volume control with visual bar
 - Album cover art rendered as truecolor braille thumbnails
 - Now Playing panel: cover art, track metadata, audio specs (format, bitrate, channels, size, plays)
-- Sort modes: Random (shuffled) / Title / Artist / Album (`s` key)
+- Sort modes: Random (shuffled) / Title / Artist / Album / Default (`s` key)
 - Repeat mode: off / all / one (`r` key)
 - Seek ±10s (`,` and `.` keys)
 - Live connection status indicator
@@ -168,10 +169,11 @@ navicli
 - `G`: Go to last page
 
 **Sort:**
-- `s`: Cycle sort mode (Random / Title / Artist / Album)
+- `s`: Cycle sort mode (Random / Title / Artist / Album / Default)
 
 **Search & Info:**
 - `/`: Open search
+- `L`: Browse playlists (read-only)
 - `?`: Show help panel
 - `ESC`: Close modal or exit (when not in search mode)
 - `Ctrl+C`: Force quit
@@ -185,6 +187,17 @@ navicli
 5. Use `↑↓` keys to select and `Enter` to play
 6. Press `ESC` to clear search and restore original list
 7. Press `Tab` or `↓` to switch focus from search box to list
+
+### Playlists
+
+1. Press `L` to open the playlist browser
+2. Select a playlist and press `Enter` to open it
+3. The main list switches to the playlist and plays it in its own order
+4. Press `s` to shuffle; cycling back to `Default` restores the playlist order
+5. Press `ESC` to return to the library
+
+Playlist support is read-only for now: creating, editing, or reordering
+playlists is not supported yet.
 
 ### Display Information
 
@@ -213,7 +226,7 @@ go test ./...
 ## Roadmap
 - [x] Publish to Homebrew
 - [ ] Add lyrics support
-- [ ] Add playlist support
+- [x] Add playlist support (read-only: browse and play)
 - [ ] Add favorites/bookmarking
 - [x] Add shuffle/repeat modes
 - [x] Cross-platform builds (Linux)

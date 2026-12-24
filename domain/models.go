@@ -28,6 +28,16 @@ type Song struct {
 	SampleRate   int
 }
 
+// Playlist is a read-only view of a server playlist: browse and play only.
+type Playlist struct {
+	ID        string
+	Name      string
+	Owner     string
+	Public    bool
+	SongCount int
+	Duration  int // in seconds
+}
+
 type PlayerState struct {
 	currentSong      *Song
 	currentSongIndex int

@@ -168,6 +168,49 @@ func (c *Client) GetAlbum(albumID string) ([]Song, error) {
 	return result.SubsonicResponse.Album.Songs, nil
 }
 
+// GetPlaylists returns the playlists visible to the user, in server order.
+func (c *Client) GetPlaylists() ([]Playlist, error) {
+	params, err := c.buildParams(map[string]string{})
+	if err != nil {
+		return nil, fmt.Errorf("build params: %w", err)
+	}
+
+	var result struct {
+		SubsonicResponse struct {
+			Playlists struct {
+				Playlists []Playlist `json:"playlist"`
+			} `json:"playlists"`
+		} `json:"subsonic-response"`
+	}
+	if err := c.get("getPlaylists.view", params, &result); err != nil {
+		return nil, err
+	}
+	return result.SubsonicResponse.Playlists.Playlists, nil
+}
+
+// GetPlaylist returns the playlist's tracks in entry order. A playlist entry
+// is shaped like a song, so the same Song type decodes it.
+func (c *Client) GetPlaylist(id string) ([]Song, error) {
+	params, err := c.buildParams(map[string]string{
+		"id": id,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build params: %w", err)
+	}
+
+	var result struct {
+		SubsonicResponse struct {
+			Playlist struct {
+				Entry []Song `json:"entry"`
+			} `json:"playlist"`
+		} `json:"subsonic-response"`
+	}
+	if err := c.get("getPlaylist.view", params, &result); err != nil {
+		return nil, err
+	}
+	return result.SubsonicResponse.Playlist.Entry, nil
+}
+
 func (c *Client) GetCoverArtURL(coverArtID string) string {
 	if coverArtID == "" {
 		return ""

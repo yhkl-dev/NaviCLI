@@ -36,6 +36,7 @@ func (a *App) createHomepage() {
 	a.songTable.SetBorder(false)
 
 	a.helpView = NewHelpView(a)
+	a.playlistView = NewPlaylistView(a)
 
 	a.setupSearchInput()
 	a.setupInputHandlers()
@@ -228,6 +229,12 @@ func (a *App) setupKeyBindings() {
 	)
 
 	km.RegisterKeyBinding(
+		KeyAction{name: "playlists", handler: a.showPlaylists},
+		[]tcell.Key{},
+		[]rune{'L'},
+	)
+
+	km.RegisterKeyBinding(
 		KeyAction{name: "sort", handler: a.cycleSortMode},
 		[]tcell.Key{},
 		[]rune{'s'},
@@ -250,17 +257,24 @@ func (a *App) setupGlobalInputHandler() {
 			return event
 		}
 
+		// While the playlist modal is open it gets every key: the global
+		// j/k/s/L bindings below must not leak into it.
+		if a.playlistView != nil && a.playlistView.IsActive() {
+			return a.playlistView.HandleKey(event)
+		}
+
 		if a.keyBindings.HandleKey(event) {
 			return nil
 		}
 
 		switch event.Key() {
 		case tcell.KeyEsc:
-			if a.isSearchMode {
-				a.clearSearch()
-				return nil
+			switch a.currentKind() {
+			case listSearch, listPlaylist:
+				a.returnToLibrary()
+			default:
+				a.handleExit()
 			}
-			a.handleExit()
 			return nil
 		case tcell.KeyCtrlC:
 			a.handleExit()
@@ -319,15 +333,7 @@ func (a *App) handleExit() {
 }
 
 func (a *App) performSearch(query string) {
-	if !a.isSearchMode {
-		// Snapshot the full list under the lock: loadMusic may still be
-		// writing totalSongs from its goroutine.
-		a.songsMu.RLock()
-		a.originalSongs = make([]domain.Song, len(a.totalSongs))
-		copy(a.originalSongs, a.totalSongs)
-		a.songsMu.RUnlock()
-		a.isSearchMode = true
-	}
+	a.isSearchMode = true
 	a.searchSeq++
 	req := a.searchSeq
 
@@ -355,49 +361,14 @@ func (a *App) applySearchResult(req uint64, songs []domain.Song) {
 	if !a.isSearchMode || a.searchSeq != req {
 		return
 	}
-	a.songsMu.Lock()
-	a.totalSongs = songs
-	a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
-	if a.totalPages == 0 {
-		a.totalPages = 1
-	}
-	a.currentPage = 1
-	a.songsMu.Unlock()
-	a.SortSongs()
-	a.renderSongTable()
-	a.updateStatusWithPageInfo()
+	a.showList(songs, nil)
 	a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
 	a.tviewApp.SetFocus(a.songTable)
 }
 
 func (a *App) clearSearch() {
 	if a.isSearchMode {
-		// Prefer a refresh that landed during the search: it is newer than
-		// the pre-search snapshot, which may predate the first library load.
-		songs := a.pendingSongs
-		a.pendingSongs = nil
-		fromRefresh := songs != nil
-		if !fromRefresh {
-			songs = a.originalSongs
-		}
-		a.originalSongs = nil
-		a.isSearchMode = false
-		a.searchSeq++
-
-		a.songsMu.Lock()
-		a.totalSongs = songs
-		a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
-		if a.totalPages == 0 {
-			a.totalPages = 1
-		}
-		a.currentPage = 1
-		a.songsMu.Unlock()
-
-		if fromRefresh {
-			a.SortSongs()
-		}
-		a.renderSongTable()
-		a.updateStatusWithPageInfo()
+		a.returnToLibrary()
 	}
 	a.searchInput.SetText("")
 	a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)

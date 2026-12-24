@@ -21,6 +21,19 @@ type AlbumID3 struct {
 	SongCount int    `json:"songCount"`
 }
 
+// Playlist mirrors the Subsonic playlist object (getPlaylists.view). NaviCLI
+// is read-only here: it lists and plays playlists, it never edits them.
+type Playlist struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Comment   string    `json:"comment"`
+	Owner     string    `json:"owner"`
+	Public    bool      `json:"public"`
+	SongCount int       `json:"songCount"`
+	Duration  int       `json:"duration"` // in seconds
+	Changed   time.Time `json:"changed"`
+}
+
 type Song struct {
 	ID           string    `json:"id"`
 	Title        string    `json:"title"`
