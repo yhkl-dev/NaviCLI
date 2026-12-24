@@ -5,9 +5,11 @@
 
 A lightweight command line music player for Navidrome, written in Go.
 
-![NaviCLI Screenshot](./screenshot/image1.png)
-![NaviCLI Screenshot](./screenshot/image2.png)
-![NaviCLI Screenshot](./screenshot/image3.png)
+![NaviCLI demo: switch to Playlists, open a playlist, play](./screenshot/demo.gif)
+
+![NaviCLI: library](./screenshot/library.png)
+![NaviCLI: now playing](./screenshot/playing.png)
+![NaviCLI: playlists tab](./screenshot/playlists.png)
 ## Background
 > I found that Feishin client is very slow on MacOS.
 > To be honest, we don't need a GUI for listening to music.
@@ -138,6 +140,20 @@ username = "your-username"
 password = "your-password"
 ```
 
+Optional settings (defaults shown):
+```toml
+[ui]
+page_size = 20             # Songs per page
+progress_bar_width = 30    # Progress bar width in characters
+
+[player]
+http_timeout = 30          # HTTP request timeout in seconds
+
+[client]
+id = "navicli"             # Client identifier sent to the server
+api_version = "1.16.1"     # Subsonic API version
+```
+
 The legacy path `~/.config/config.toml` is also supported for backward compatibility.
 
 ## Usage
@@ -175,7 +191,7 @@ navicli
 - `/`: Open search
 - `Tab` / `L`: Switch between Library and Playlists
 - `?`: Show help panel
-- `ESC`: Close modal or exit (when not in search mode)
+- `ESC`: Back one level: close help / leave Playlists page / clear search / exit
 - `Ctrl+C`: Force quit
 
 ### Search
@@ -197,9 +213,14 @@ navicli
 4. Press `s` to shuffle; cycling back to `Default` restores the playlist order
 5. Press `ESC` to return to the library
 
+![NaviCLI: a playlist's tracks](./screenshot/playlist-open.png)
+
 Playlist support is read-only for now: creating, editing, or reordering
 playlists is not supported yet. Opening a playlist switches the sort mode
 to `Default`; press `s` to change it after returning to the library.
+
+The Playlists page lists each playlist with its song count and total duration
+(plus the owner when it belongs to someone else), and a hint line at the bottom.
 
 ### Display Information
 
@@ -209,6 +230,11 @@ When playing, the Now Playing panel shows:
 - Artist, album, format, sample rate, bitrate, channels, file size, play count (one field per line)
 - Connection status dot (teal = connected, red = disconnected)
 - Repeat mode indicator (shown in the title bar)
+
+The title bar above the song list has two tabs, `Library` and `Playlists`; the
+active one is highlighted in teal. It also shows what the Library tab is
+displaying (`› Search` or `› <playlist name>`), the current page, the song
+count, and the sort mode.
 
 The song list shows two lines per song:
 - Title (bold) + duration (right-aligned)
@@ -223,6 +249,9 @@ go build -o navicli .
 
 # Run tests
 go test ./...
+
+# Regenerate README screenshots (needs `brew install vhs`)
+make screenshots demo
 ```
 
 ## Roadmap

@@ -22,10 +22,17 @@ func (a *App) createHomepage() {
 		SetWrap(true)
 	a.statusBar.SetBorder(false)
 
+	// The placeholder paints its whole row when the field is empty. tview's
+	// default placeholder style is a blue band that breaks the calm palette,
+	// and SetFieldBackgroundColor only covers typed text, so override the
+	// placeholder style itself: canvas background, faint hint color.
 	a.searchInput = tview.NewInputField().
 		SetLabel("[" + tagFgFaint + "]/ ").
 		SetFieldWidth(0).
 		SetPlaceholder("search").
+		SetPlaceholderStyle(tcell.StyleDefault.
+			Background(tcell.ColorDefault).
+			Foreground(colFgFaint)).
 		SetFieldBackgroundColor(tcell.ColorDefault)
 	a.searchInput.SetBorder(false)
 
