@@ -9,13 +9,13 @@ import (
 	"github.com/yhkl-dev/NaviCLI/domain"
 )
 
-// PlaylistView is the modal playlist browser opened with L. Read-only: it
-// lists the server's playlists and opens one with Enter to play it in its
-// own order. Modeled on HelpView.
+// PlaylistView is the Playlists tab page, embedded in the right panel.
+// Read-only: it lists the server's playlists and opens one with Enter to
+// play it in its own order.
 type PlaylistView struct {
 	app       *App
-	container *tview.Flex
 	list      *tview.List
+	hint      *tview.TextView
 	isActive  bool
 	playlists []domain.Playlist
 	loaded    bool
@@ -35,51 +35,53 @@ func NewPlaylistView(app *App) *PlaylistView {
 		SetSelectedBackgroundColor(colSelection).
 		SetSelectedFunc(pv.openSelected)
 
-	pv.container = tview.NewFlex().
-		SetDirection(tview.FlexRow).
-		AddItem(pv.list, 0, 1, true)
-	pv.container.SetBorder(true).
-		SetTitle(" Playlists (Enter to open, ESC to close) ").
-		SetBorderColor(colFgDim).
-		SetTitleColor(colAccent)
+	pv.hint = tview.NewTextView().
+		SetDynamicColors(true).
+		SetText("[" + tagFgFaint + "]  Enter open · Tab library · ESC back[-]")
 
 	return pv
 }
 
-// Show opens the modal and (re)loads the playlist list.
+// Show switches to the playlists page and (re)loads the playlist list.
 func (pv *PlaylistView) Show() {
 	pv.isActive = true
-	modal := tview.NewFlex().
-		SetDirection(tview.FlexRow).
-		AddItem(nil, 0, 1, false).
-		AddItem(tview.NewFlex().
-			SetDirection(tview.FlexColumn).
-			AddItem(nil, 0, 1, false).
-			AddItem(pv.container, 70, 0, true).
-			AddItem(nil, 0, 1, false), 20, 0, true).
-		AddItem(nil, 0, 1, false)
-	pv.app.tviewApp.SetRoot(modal, true)
+	pv.app.rightPages.SwitchToPage("playlists")
 	pv.app.tviewApp.SetFocus(pv.list)
 	pv.load()
+	pv.app.updateSortTitle()
 }
 
-// Close returns to the main layout.
+// Close switches back to the songs page.
 func (pv *PlaylistView) Close() {
 	pv.isActive = false
-	pv.app.tviewApp.SetRoot(pv.app.rootFlex, true)
+	pv.app.rightPages.SwitchToPage("songs")
 	pv.app.tviewApp.SetFocus(pv.app.songTable)
+	pv.app.updateSortTitle()
 }
 
 // IsActive reports whether the modal is on screen.
 func (pv *PlaylistView) IsActive() bool { return pv.isActive }
 
-// HandleKey routes keys while the modal is open. ESC and L close it; j/k
-// move the selection; everything else falls through to the tview List, which
-// handles arrows, PgUp/PgDn and Home/End natively.
+// HandleKey routes keys while the playlists page is showing. ESC, Tab and L
+// return to the songs page; '/' focuses the search box (which only exists on
+// that page); '?' opens help; j/k move the selection. Everything else falls
+// through to the tview List, which handles arrows, PgUp/PgDn and Home/End
+// natively. Tab must be intercepted here because tview.List also treats it
+// as Down.
 func (pv *PlaylistView) HandleKey(event *tcell.EventKey) *tcell.EventKey {
 	switch {
-	case event.Key() == tcell.KeyEscape || event.Rune() == 'L':
+	case event.Key() == tcell.KeyEscape,
+		event.Key() == tcell.KeyTab, event.Key() == tcell.KeyBacktab,
+		event.Rune() == 'L':
 		pv.Close()
+		return nil
+	case event.Rune() == '/':
+		// The search box only exists on the songs page: switch first.
+		pv.Close()
+		pv.app.tviewApp.SetFocus(pv.app.searchInput)
+		return nil
+	case event.Rune() == '?':
+		pv.app.showHelp()
 		return nil
 	case event.Rune() == 'j':
 		return tcell.NewEventKey(tcell.KeyDown, 0, tcell.ModNone)
@@ -92,6 +94,12 @@ func (pv *PlaylistView) HandleKey(event *tcell.EventKey) *tcell.EventKey {
 // load fetches the playlist list in the background. A late response from a
 // previous open is dropped by loadSeq, same pattern as searchSeq.
 func (pv *PlaylistView) load() {
+	if pv.app.library == nil {
+		// Tests and early startup have no library wired.
+		pv.clearItems()
+		pv.list.AddItem("No server", "", 0, nil)
+		return
+	}
 	pv.loadSeq++
 	seq := pv.loadSeq
 	pv.playlists = nil

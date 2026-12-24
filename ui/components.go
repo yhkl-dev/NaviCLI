@@ -54,13 +54,25 @@ func (a *App) createHomepage() {
 		SetDynamicColors(true).
 		SetText("[" + tagFg + "]Library")
 
-	rightPanel := tview.NewFlex().
+	// The right panel is two tab pages: the song list (search box on top)
+	// and the playlist browser. The title bar above them carries the tabs.
+	a.rightPages = tview.NewPages()
+	a.rightPages.AddPage("songs", tview.NewFlex().
 		SetDirection(tview.FlexRow).
-		AddItem(a.rightTitleBar, 1, 0, false).
 		AddItem(nil, 1, 0, false).
 		AddItem(a.searchInput, 1, 0, false).
 		AddItem(nil, 1, 0, false).
-		AddItem(a.songTable, 0, 1, true)
+		AddItem(a.songTable, 0, 1, true), true, true)
+	a.rightPages.AddPage("playlists", tview.NewFlex().
+		SetDirection(tview.FlexRow).
+		AddItem(nil, 1, 0, false).
+		AddItem(a.playlistView.list, 0, 1, true).
+		AddItem(a.playlistView.hint, 1, 0, false), true, false)
+
+	rightPanel := tview.NewFlex().
+		SetDirection(tview.FlexRow).
+		AddItem(a.rightTitleBar, 1, 0, false).
+		AddItem(a.rightPages, 0, 1, true)
 
 	mainLayout := tview.NewFlex().
 		SetDirection(tview.FlexColumn).
@@ -238,7 +250,7 @@ func (a *App) setupKeyBindings() {
 
 	km.RegisterKeyBinding(
 		KeyAction{name: "playlists", handler: a.showPlaylists},
-		[]tcell.Key{},
+		[]tcell.Key{tcell.KeyTab, tcell.KeyBacktab},
 		[]rune{'L'},
 	)
 

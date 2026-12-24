@@ -176,6 +176,7 @@ func CreateWelcomeMessage(totalSongs int) string {
 			"  ["+tagFgDim+"]%d songs loaded\n"+
 			"\n"+
 			keyHint("/", "search")+
+			keyHint("Tab", "playlists")+
 			keyHint("?", "help")+
 			keyHint("j/k", "navigate")+
 			keyHint("SPACE", "play")+

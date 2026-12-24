@@ -22,7 +22,7 @@ A lightweight command line music player for Navidrome, written in Go.
 - Calm dark terminal UI with teal accent, braille cover art, and two-line song list
 - Play/pause/skip with real-time progress bar and spinner
 - Integrated search with in-place results (up to 100 matches)
-- Browse and play server playlists (`L` key, read-only)
+- Browse and play server playlists (`Tab` / `L`, read-only)
 - Volume control with visual bar
 - Album cover art rendered as truecolor braille thumbnails
 - Now Playing panel: cover art, track metadata, audio specs (format, bitrate, channels, size, plays)
@@ -173,7 +173,7 @@ navicli
 
 **Search & Info:**
 - `/`: Open search
-- `L`: Browse playlists (read-only)
+- `Tab` / `L`: Switch between Library and Playlists
 - `?`: Show help panel
 - `ESC`: Close modal or exit (when not in search mode)
 - `Ctrl+C`: Force quit
@@ -190,9 +190,10 @@ navicli
 
 ### Playlists
 
-1. Press `L` to open the playlist browser
-2. Select a playlist and press `Enter` to open it
-3. The main list switches to the playlist and plays it in its own order
+1. Press `Tab` (or `L`) to switch to the Playlists page
+2. Move with `j`/`k`; press `Enter` to open a playlist
+3. The right panel switches to the playlist's tracks and the title bar
+   shows `Playlists › <name>`; playback follows the playlist order
 4. Press `s` to shuffle; cycling back to `Default` restores the playlist order
 5. Press `ESC` to return to the library
 

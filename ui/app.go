@@ -72,6 +72,7 @@ type App struct {
 	repeatMu         sync.Mutex
 	leftTitleBar     *tview.TextView
 	rightTitleBar    *tview.TextView
+	rightPages       *tview.Pages
 
 	coverMu           sync.RWMutex
 	coverImg          image.Image
@@ -266,8 +267,8 @@ func (a *App) updateSortTitle() {
 		page, pages := a.currentPage, a.totalPages
 		a.songsMu.RUnlock()
 		a.rightTitleBar.SetText(fmt.Sprintf(
-			"["+tagFg+"::b]%s[-:-:-]  ["+tagFgDim+"]Page %d/%d · %d songs[-:-:-]  ["+tagFgFaint+"]%s",
-			a.listLabel(), page, pages, count, mode,
+			"%s%s  ["+tagFgDim+"]Page %d/%d · %d songs[-:-:-]  ["+tagFgFaint+"]%s",
+			a.tabStrip(), a.contextLabel(), page, pages, count, mode,
 		))
 	}
 }

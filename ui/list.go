@@ -39,21 +39,38 @@ func (a *App) currentKind() listKind {
 	return listLibrary
 }
 
-// listLabel is the right title bar's list name: Library, Search, or the open
-// playlist's name truncated to 24 characters. The title no longer lies while
-// a search is on screen. UI goroutine only.
-func (a *App) listLabel() string {
+// tabLabel renders one title-bar tab: accent bold when active, faint
+// otherwise.
+func tabLabel(label string, active bool) string {
+	if active {
+		return "[" + tagAccent + "::b]" + label + "[-:-:-]"
+	}
+	return "[" + tagFgFaint + "]" + label + "[-:-:-]"
+}
+
+// tabStrip is the right title bar's tab row. The Playlists tab is active
+// while its page is showing or while a playlist's tracks are on screen.
+// UI goroutine only.
+func (a *App) tabStrip() string {
+	playlistsActive := (a.playlistView != nil && a.playlistView.IsActive()) || a.currentKind() == listPlaylist
+	return tabLabel("Library", !playlistsActive) + "  " + tabLabel("Playlists", playlistsActive)
+}
+
+// contextLabel names what the Library tab is showing: nothing, a search,
+// or the open playlist (name truncated to 16 runes so the page info fits
+// in 80 columns). UI goroutine only.
+func (a *App) contextLabel() string {
 	switch a.currentKind() {
 	case listSearch:
-		return "Search"
+		return "  [" + tagFgDim + "]› Search[-:-:-]"
 	case listPlaylist:
-		if r := []rune(a.playlist.Name); len(r) > 24 {
-			return string(r[:24]) + "…"
+		r := []rune(a.playlist.Name)
+		if len(r) > 16 {
+			r = append(r[:16:16], '…')
 		}
-		return a.playlist.Name
-	default:
-		return "Library"
+		return "  [" + tagFgDim + "]› " + string(r) + "[-:-:-]"
 	}
+	return ""
 }
 
 // sortModes maps a sort index to a function that reorders a private copy of

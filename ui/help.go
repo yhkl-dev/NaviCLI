@@ -51,7 +51,7 @@ func NewHelpView(app *App) *HelpView {
 
 [$h]Search & info[-]
   [white]/[-]           Open search
-  [white]L[-]           Playlists: browse and play
+  [white]Tab / L[-]     Switch Library / Playlists
   [white]s[-]           Sort: Random / Title / Artist / Album / Default
   [white]?[-]           Show this help panel
 
@@ -84,7 +84,13 @@ func (hv *HelpView) Show() {
 func (hv *HelpView) Close() {
 	hv.isActive = false
 	hv.app.tviewApp.SetRoot(hv.app.rootFlex, true)
-	hv.app.tviewApp.SetFocus(hv.app.songTable)
+	// Help can be opened from either page: hand focus back to the one that
+	// was showing.
+	if hv.app.playlistView != nil && hv.app.playlistView.IsActive() {
+		hv.app.tviewApp.SetFocus(hv.app.playlistView.list)
+	} else {
+		hv.app.tviewApp.SetFocus(hv.app.songTable)
+	}
 }
 
 func (hv *HelpView) IsActive() bool {
