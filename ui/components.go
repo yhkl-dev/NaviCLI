@@ -391,6 +391,17 @@ func (a *App) applySearchResult(req uint64, songs []domain.Song) {
 	}
 	a.showList(songs, nil)
 	a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
+	a.focusMainList()
+}
+
+// focusMainList hands focus to the list the right panel is showing: the
+// playlists page hides the song table, so focusing it unconditionally would
+// leave j/k and Enter driving an invisible list.
+func (a *App) focusMainList() {
+	if a.playlistView != nil && a.playlistView.IsActive() {
+		a.tviewApp.SetFocus(a.playlistView.list)
+		return
+	}
 	a.tviewApp.SetFocus(a.songTable)
 }
 

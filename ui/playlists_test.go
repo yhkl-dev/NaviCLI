@@ -101,6 +101,31 @@ func TestTabStripHighlightsActiveTab(t *testing.T) {
 	}
 }
 
+func TestSearchResultKeepsFocusOnPlaylistsPage(t *testing.T) {
+	a := newHomepageTestApp()
+	a.isSearchMode = true
+	a.searchSeq = 1
+	a.showPlaylists()
+
+	a.applySearchResult(1, []domain.Song{{ID: "s1", Title: "S"}})
+
+	if a.tviewApp.GetFocus() != a.playlistView.list {
+		t.Fatal("search result must not steal focus from the playlists page")
+	}
+}
+
+func TestSearchResultFocusesSongTableOnSongsPage(t *testing.T) {
+	a := newHomepageTestApp()
+	a.isSearchMode = true
+	a.searchSeq = 1
+
+	a.applySearchResult(1, []domain.Song{{ID: "s1", Title: "S"}})
+
+	if a.tviewApp.GetFocus() != a.songTable {
+		t.Fatal("search result on the songs page must focus the song table")
+	}
+}
+
 func TestLoadWithoutLibraryShowsPlaceholder(t *testing.T) {
 	a := newHomepageTestApp()
 	// No library is wired in tests; Show must not panic.

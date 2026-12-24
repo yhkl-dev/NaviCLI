@@ -84,13 +84,9 @@ func (hv *HelpView) Show() {
 func (hv *HelpView) Close() {
 	hv.isActive = false
 	hv.app.tviewApp.SetRoot(hv.app.rootFlex, true)
-	// Help can be opened from either page: hand focus back to the one that
-	// was showing.
-	if hv.app.playlistView != nil && hv.app.playlistView.IsActive() {
-		hv.app.tviewApp.SetFocus(hv.app.playlistView.list)
-	} else {
-		hv.app.tviewApp.SetFocus(hv.app.songTable)
-	}
+	// Help can be opened from either page: hand focus back to the list the
+	// right panel is showing.
+	hv.app.focusMainList()
 }
 
 func (hv *HelpView) IsActive() bool {
