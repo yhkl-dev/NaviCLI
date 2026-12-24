@@ -36,6 +36,7 @@ func (a *App) createHomepage() {
 	a.songTable.SetBorder(false)
 
 	a.helpView = NewHelpView(a)
+	a.playlistView = NewPlaylistView(a)
 
 	a.setupSearchInput()
 	a.setupInputHandlers()
@@ -53,13 +54,25 @@ func (a *App) createHomepage() {
 		SetDynamicColors(true).
 		SetText("[" + tagFg + "]Library")
 
-	rightPanel := tview.NewFlex().
+	// The right panel is two tab pages: the song list (search box on top)
+	// and the playlist browser. The title bar above them carries the tabs.
+	a.rightPages = tview.NewPages()
+	a.rightPages.AddPage("songs", tview.NewFlex().
 		SetDirection(tview.FlexRow).
-		AddItem(a.rightTitleBar, 1, 0, false).
 		AddItem(nil, 1, 0, false).
 		AddItem(a.searchInput, 1, 0, false).
 		AddItem(nil, 1, 0, false).
-		AddItem(a.songTable, 0, 1, true)
+		AddItem(a.songTable, 0, 1, true), true, true)
+	a.rightPages.AddPage("playlists", tview.NewFlex().
+		SetDirection(tview.FlexRow).
+		AddItem(nil, 1, 0, false).
+		AddItem(a.playlistView.list, 0, 1, true).
+		AddItem(a.playlistView.hint, 1, 0, false), true, false)
+
+	rightPanel := tview.NewFlex().
+		SetDirection(tview.FlexRow).
+		AddItem(a.rightTitleBar, 1, 0, false).
+		AddItem(a.rightPages, 0, 1, true)
 
 	mainLayout := tview.NewFlex().
 		SetDirection(tview.FlexColumn).
@@ -109,6 +122,14 @@ func (a *App) setupSearchInput() {
 		}
 		return event
 	})
+}
+
+// resetSearchInput empties the search box and its highlight. Called when a
+// search is cleared and when a playlist takes the screen, so no stale query
+// text lingers under the new list.
+func (a *App) resetSearchInput() {
+	a.searchInput.SetText("")
+	a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
 }
 
 func (a *App) setupInputHandlers() {
@@ -228,6 +249,12 @@ func (a *App) setupKeyBindings() {
 	)
 
 	km.RegisterKeyBinding(
+		KeyAction{name: "playlists", handler: a.showPlaylists},
+		[]tcell.Key{tcell.KeyTab, tcell.KeyBacktab},
+		[]rune{'L'},
+	)
+
+	km.RegisterKeyBinding(
 		KeyAction{name: "sort", handler: a.cycleSortMode},
 		[]tcell.Key{},
 		[]rune{'s'},
@@ -250,17 +277,32 @@ func (a *App) setupGlobalInputHandler() {
 			return event
 		}
 
+		// While the playlist modal is open it gets every key: the global
+		// j/k/s/L bindings below must not leak into it.
+		if a.playlistView != nil && a.playlistView.IsActive() {
+			return a.playlistView.HandleKey(event)
+		}
+
+		// The search box must receive typing: the global bindings below would
+		// otherwise consume every bound rune (L, n, s, ...) before InputField
+		// sees it. ESC / Down / Tab are handled by searchInput's own
+		// InputCapture; Ctrl+C falls through to tview, which stops the app.
+		if a.tviewApp.GetFocus() == a.searchInput {
+			return event
+		}
+
 		if a.keyBindings.HandleKey(event) {
 			return nil
 		}
 
 		switch event.Key() {
 		case tcell.KeyEsc:
-			if a.isSearchMode {
-				a.clearSearch()
-				return nil
+			switch a.currentKind() {
+			case listSearch, listPlaylist:
+				a.returnToLibrary()
+			default:
+				a.handleExit()
 			}
-			a.handleExit()
 			return nil
 		case tcell.KeyCtrlC:
 			a.handleExit()
@@ -319,15 +361,7 @@ func (a *App) handleExit() {
 }
 
 func (a *App) performSearch(query string) {
-	if !a.isSearchMode {
-		// Snapshot the full list under the lock: loadMusic may still be
-		// writing totalSongs from its goroutine.
-		a.songsMu.RLock()
-		a.originalSongs = make([]domain.Song, len(a.totalSongs))
-		copy(a.originalSongs, a.totalSongs)
-		a.songsMu.RUnlock()
-		a.isSearchMode = true
-	}
+	a.isSearchMode = true
 	a.searchSeq++
 	req := a.searchSeq
 
@@ -355,52 +389,27 @@ func (a *App) applySearchResult(req uint64, songs []domain.Song) {
 	if !a.isSearchMode || a.searchSeq != req {
 		return
 	}
-	a.songsMu.Lock()
-	a.totalSongs = songs
-	a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
-	if a.totalPages == 0 {
-		a.totalPages = 1
-	}
-	a.currentPage = 1
-	a.songsMu.Unlock()
-	a.SortSongs()
-	a.renderSongTable()
-	a.updateStatusWithPageInfo()
+	a.showList(songs, nil)
 	a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
+	a.focusMainList()
+}
+
+// focusMainList hands focus to the list the right panel is showing: the
+// playlists page hides the song table, so focusing it unconditionally would
+// leave j/k and Enter driving an invisible list.
+func (a *App) focusMainList() {
+	if a.playlistView != nil && a.playlistView.IsActive() {
+		a.tviewApp.SetFocus(a.playlistView.list)
+		return
+	}
 	a.tviewApp.SetFocus(a.songTable)
 }
 
 func (a *App) clearSearch() {
 	if a.isSearchMode {
-		// Prefer a refresh that landed during the search: it is newer than
-		// the pre-search snapshot, which may predate the first library load.
-		songs := a.pendingSongs
-		a.pendingSongs = nil
-		fromRefresh := songs != nil
-		if !fromRefresh {
-			songs = a.originalSongs
-		}
-		a.originalSongs = nil
-		a.isSearchMode = false
-		a.searchSeq++
-
-		a.songsMu.Lock()
-		a.totalSongs = songs
-		a.totalPages = (len(a.totalSongs) + a.pageSize - 1) / a.pageSize
-		if a.totalPages == 0 {
-			a.totalPages = 1
-		}
-		a.currentPage = 1
-		a.songsMu.Unlock()
-
-		if fromRefresh {
-			a.SortSongs()
-		}
-		a.renderSongTable()
-		a.updateStatusWithPageInfo()
+		a.returnToLibrary()
 	}
-	a.searchInput.SetText("")
-	a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
+	a.resetSearchInput()
 }
 
 func (a *App) renderSongTable() {

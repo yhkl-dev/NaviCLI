@@ -5,10 +5,8 @@ import (
 	"fmt"
 	"image"
 	"log"
-	"math/rand"
 	"os"
 	"os/exec"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,27 +30,30 @@ type App struct {
 	library     library.Library
 	player      player.Player
 	ctx         context.Context
-	totalSongs  []domain.Song
 	state       *domain.PlayerState
 	keyBindings *KeyBindingManager
+
+	// List model (see list.go): librarySongs owns the whole library;
+	// sourceSongs is the list on screen; totalSongs is its sorted view.
+	librarySongs []domain.Song
+	sourceSongs  []domain.Song
+	totalSongs   []domain.Song
 
 	currentPage int
 	pageSize    int
 	totalPages  int
 
-	rootFlex      *tview.Flex
-	songTable     *tview.Table
-	statusBar     *tview.TextView
-	progressBar   *tview.TextView
-	searchInput   *tview.InputField
-	helpView      *HelpView
-	isSearchMode  bool
-	searchSeq     uint64 // increments per search; late responses with an old seq are ignored
-	originalSongs []domain.Song
-	// pendingSongs holds a library refresh that landed while the user was
-	// searching (swapping the list would clobber search results). clearSearch
-	// applies it in preference to the pre-search snapshot.
-	pendingSongs []domain.Song
+	rootFlex     *tview.Flex
+	songTable    *tview.Table
+	statusBar    *tview.TextView
+	progressBar  *tview.TextView
+	searchInput  *tview.InputField
+	helpView     *HelpView
+	playlistView *PlaylistView
+	// isSearchMode and playlist are only touched by the UI goroutine.
+	isSearchMode bool
+	playlist     *domain.Playlist // non-nil while a playlist is on screen (title bar)
+	searchSeq    uint64           // increments per search; late responses with an old seq are ignored
 	audioMonitor *device.AudioMonitor
 	tickCount    atomic.Int64
 	// idleStreak and playbackFailed are only touched by the updateProgressBar
@@ -71,6 +72,7 @@ type App struct {
 	repeatMu         sync.Mutex
 	leftTitleBar     *tview.TextView
 	rightTitleBar    *tview.TextView
+	rightPages       *tview.Pages
 
 	coverMu           sync.RWMutex
 	coverImg          image.Image
@@ -79,21 +81,6 @@ type App struct {
 	coverRendered     string
 	coverRenderedID   string
 	coverRenderedCols int
-}
-
-var sortModes = []struct {
-	name string
-	less func(a, b domain.Song) bool
-}{
-	{"Random", nil},
-	{"Title", func(a, b domain.Song) bool { return a.Title < b.Title }},
-	{"Artist", func(a, b domain.Song) bool { return a.Artist < b.Artist }},
-	{"Album", func(a, b domain.Song) bool {
-		if a.Album != b.Album {
-			return a.Album < b.Album
-		}
-		return a.Track < b.Track
-	}},
 }
 
 // Repeat modes.
@@ -157,39 +144,10 @@ func (a *App) loadMusic() {
 		return
 	}
 
-	// Copy before handing the slice to the UI: the event loop sorts totalSongs
-	// in place, so marshaling the live slice in SaveSongsCache would race.
-	cacheSongs := append([]domain.Song(nil), songs...)
+	// No defensive copy needed: sorting works on derived copies, so the slice
+	// handed to the UI is never mutated and SaveSongsCache can marshal it.
 	a.setSongs(songs)
-	a.library.SaveSongsCache(cacheSongs)
-}
-
-// setSongs replaces the song list and redraws on the UI goroutine. Running on
-// the event loop keeps the background refresh from racing the loop's readers,
-// and the isSearchMode guard stops a late refresh from clobbering results the
-// user is currently looking at.
-func (a *App) setSongs(songs []domain.Song) {
-	a.tviewApp.QueueUpdateDraw(func() {
-		if a.isSearchMode {
-			// Keep the refresh for clearSearch; dropping it would leave the
-			// stale pre-search list in place (empty on a first run with no
-			// cache, when the user searched during the initial fetch).
-			a.pendingSongs = songs
-			return
-		}
-		a.songsMu.Lock()
-		a.totalSongs = songs
-		a.totalPages = (len(songs) + a.pageSize - 1) / a.pageSize
-		if a.totalPages == 0 {
-			a.totalPages = 1
-		}
-		a.currentPage = 1
-		a.songsMu.Unlock()
-
-		a.SortSongs()
-		a.renderSongTable()
-		a.updateStatusWithPageInfo()
-	})
+	a.library.SaveSongsCache(songs)
 }
 
 func (a *App) handlePlayerEvents() {
@@ -273,35 +231,6 @@ func (a *App) refreshConnection(connected bool) {
 	a.tviewApp.QueueUpdateDraw(a.updateSortTitle)
 }
 
-func (a *App) SortSongs() {
-	a.songsMu.RLock()
-	mode := sortModes[a.sortMode]
-	a.songsMu.RUnlock()
-
-	a.songsMu.Lock()
-	defer a.songsMu.Unlock()
-	if mode.less == nil {
-		// Random: shuffle the whole list in place.
-		rand.Shuffle(len(a.totalSongs), func(i, j int) {
-			a.totalSongs[i], a.totalSongs[j] = a.totalSongs[j], a.totalSongs[i]
-		})
-		return
-	}
-	sort.SliceStable(a.totalSongs, func(i, j int) bool {
-		return mode.less(a.totalSongs[i], a.totalSongs[j])
-	})
-}
-
-func (a *App) cycleSortMode() {
-	a.songsMu.Lock()
-	a.sortMode = (a.sortMode + 1) % len(sortModes)
-	a.songsMu.Unlock()
-	a.SortSongs()
-	a.renderSongTable()
-	a.updateStatusWithPageInfo()
-	a.updateSortTitle()
-}
-
 func (a *App) repeatModeLocked() int {
 	a.repeatMu.Lock()
 	defer a.repeatMu.Unlock()
@@ -338,8 +267,8 @@ func (a *App) updateSortTitle() {
 		page, pages := a.currentPage, a.totalPages
 		a.songsMu.RUnlock()
 		a.rightTitleBar.SetText(fmt.Sprintf(
-			"["+tagFg+"::b]Library[-:-:-]  ["+tagFgDim+"]Page %d/%d · %d songs[-:-:-]  ["+tagFgFaint+"]%s",
-			page, pages, count, mode,
+			"%s%s  ["+tagFgDim+"]Page %d/%d · %d songs[-:-:-]  ["+tagFgFaint+"]%s",
+			a.tabStrip(), a.contextLabel(), page, pages, count, mode,
 		))
 	}
 }

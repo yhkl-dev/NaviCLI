@@ -3,6 +3,8 @@ package library
 import (
 	"fmt"
 	"log"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yhkl-dev/NaviCLI/domain"
@@ -63,33 +65,39 @@ func (s *SubsonicLibrary) GetAllSongs() ([]domain.Song, error) {
 		offset += batchSize
 	}
 
-	jobs := make(chan albumRef, len(albums))
-	for _, a := range albums {
-		jobs <- a
-	}
-	close(jobs)
-
-	type result struct {
+	// Fetch concurrently with results stored by album index, so the merged
+	// list always follows the album list order no matter which fetch finishes
+	// first: the Default sort mode (and the disk cache) depend on a stable
+	// order.
+	type albumResult struct {
 		songs []domain.Song
 		err   error
 	}
-	results := make(chan result, len(albums))
+	results := make([]albumResult, len(albums))
+	var next atomic.Int64
+	var wg sync.WaitGroup
 	for i := 0; i < concurrency; i++ {
+		wg.Add(1)
 		go func() {
-			for a := range jobs {
-				songs, err := s.client.GetAlbum(a.id)
+			defer wg.Done()
+			for {
+				idx := int(next.Add(1)) - 1
+				if idx >= len(albums) {
+					return
+				}
+				songs, err := s.client.GetAlbum(albums[idx].id)
 				if err != nil {
-					results <- result{err: fmt.Errorf("album %s: %w", a.name, err)}
+					results[idx] = albumResult{err: fmt.Errorf("album %s: %w", albums[idx].name, err)}
 					continue
 				}
-				results <- result{songs: convertToDomainSongs(songs)}
+				results[idx] = albumResult{songs: convertToDomainSongs(songs)}
 			}
 		}()
 	}
+	wg.Wait()
 
 	allSongs := make([]domain.Song, 0, len(albums)*10)
-	for i := 0; i < len(albums); i++ {
-		r := <-results
+	for _, r := range results {
 		if r.err != nil {
 			log.Printf("skip album: %v", r.err)
 			continue
@@ -101,6 +109,35 @@ func (s *SubsonicLibrary) GetAllSongs() ([]domain.Song, error) {
 
 func (s *SubsonicLibrary) SearchSongs(query string, limit int) ([]domain.Song, error) {
 	songs, err := s.client.SearchSongs(query, limit)
+	if err != nil {
+		return nil, err
+	}
+	return convertToDomainSongs(songs), nil
+}
+
+// GetPlaylists returns the server's playlists in server order.
+func (s *SubsonicLibrary) GetPlaylists() ([]domain.Playlist, error) {
+	playlists, err := s.client.GetPlaylists()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Playlist, len(playlists))
+	for i, p := range playlists {
+		out[i] = domain.Playlist{
+			ID:        p.ID,
+			Name:      p.Name,
+			Owner:     p.Owner,
+			Public:    p.Public,
+			SongCount: p.SongCount,
+			Duration:  p.Duration,
+		}
+	}
+	return out, nil
+}
+
+// GetPlaylist returns one playlist's tracks, in entry order.
+func (s *SubsonicLibrary) GetPlaylist(id string) ([]domain.Song, error) {
+	songs, err := s.client.GetPlaylist(id)
 	if err != nil {
 		return nil, err
 	}
