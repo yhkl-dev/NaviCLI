@@ -130,8 +130,9 @@ func TestClearSearchReturnsToLibrary(t *testing.T) {
 
 // TestSearchInputReceivesBoundRunes guards the fix for bound runes being
 // swallowed by the global input handler before the search box sees them
-// (e.g. typing "L" in a query used to open the playlist modal). 'g' and 'a'
-// are unbound controls.
+// (e.g. typing "L" in a query used to open the playlist modal). 'L', 'n'
+// and 's' are direct bindings; 'g' is the pending key of the gg sequence,
+// consumed on its own; 'a' is the unbound control.
 func TestSearchInputReceivesBoundRunes(t *testing.T) {
 	a := newListTestApp()
 	a.keyBindings = NewKeyBindingManager()
