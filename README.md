@@ -5,7 +5,7 @@
 
 A lightweight command line music player for Navidrome, written in Go.
 
-![NaviCLI demo: switch to Playlists, open a playlist, play](./screenshot/demo.gif)
+![NaviCLI demo: browse Albums with cover preview, open an album, play](./screenshot/demo.gif)
 
 ![NaviCLI: library](./screenshot/library.png)
 ![NaviCLI: now playing](./screenshot/playing.png)
@@ -236,6 +236,8 @@ The Playlists page lists each playlist with its song count and total duration
 4. Press `Enter` to open an album — the right panel switches to its tracks and
    the title bar shows `Albums › <name>`; playback follows the album order
 5. Press `ESC` to return to the library, or `Tab` to jump to the Playlists page
+
+![NaviCLI: albums tab](./screenshot/albums.png)
 
 Album support is read-only, like playlists. The album list costs no extra
 network requests: album metadata is captured during the library scan and held

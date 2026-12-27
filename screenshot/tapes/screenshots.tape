@@ -1,4 +1,4 @@
-# Four stills for the README, captured in one session so the state is
+# Five stills for the README, captured in one session so the state is
 # consistent. Run from the repository root: `make screenshots`.
 # Screenshot paths are relative to the directory vhs is run from.
 
@@ -22,9 +22,16 @@ Sleep 4s
 # Now playing: cover art, metadata block, progress bar.
 Screenshot screenshot/playing.png
 
-Tab
+# Albums tab (a key): tab strip highlighted, album rows, cover preview.
+Type "a"
 Sleep 2s
-# Playlists tab: tab strip highlighted, playlist rows, hint line.
+Type "j"
+Sleep 1s
+Screenshot screenshot/albums.png
+
+# Playlists tab (L key): tab strip highlighted, playlist rows, hint line.
+Type "L"
+Sleep 2s
 Screenshot screenshot/playlists.png
 
 Enter
