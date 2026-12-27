@@ -188,6 +188,38 @@ func TestAlbumViewTabGoesToPlaylists(t *testing.T) {
 	}
 }
 
+// TestTabCyclesThreeTabs walks the full Tab cycle: Library → Albums →
+// Playlists → Library. The global capture only reaches the songs page (the
+// modals intercept Tab themselves), so the first leg is the global binding.
+func TestTabCyclesThreeTabs(t *testing.T) {
+	a := newHomepageTestApp()
+	tab := tcell.NewEventKey(tcell.KeyTab, 0, tcell.ModNone)
+
+	// Library → Albums (global binding).
+	if capture := a.tviewApp.GetInputCapture(); capture(tab) != nil {
+		t.Fatal("Tab should be consumed on the songs page")
+	}
+	if !a.albumView.IsActive() {
+		t.Fatal("Tab from the library must open Albums")
+	}
+
+	// Albums → Playlists (AlbumView.HandleKey).
+	if ev := a.albumView.HandleKey(tab); ev != nil {
+		t.Fatalf("Tab should be consumed on Albums, got %v", ev)
+	}
+	if !a.playlistView.IsActive() {
+		t.Fatal("Tab from Albums must go to Playlists")
+	}
+
+	// Playlists → Library (PlaylistView.HandleKey closes to the songs page).
+	if ev := a.playlistView.HandleKey(tab); ev != nil {
+		t.Fatalf("Tab should be consumed on Playlists, got %v", ev)
+	}
+	if a.playlistView.IsActive() || a.albumView.IsActive() {
+		t.Fatal("Tab from Playlists must return to the library")
+	}
+}
+
 func TestAlbumViewAKeyToggles(t *testing.T) {
 	a := newHomepageTestApp()
 

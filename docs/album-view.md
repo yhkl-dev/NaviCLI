@@ -6,6 +6,9 @@ Rev 2 (2026-12-27): cover preview caches bounded rendered text instead of
 decoded images (Section 6.5); `fetchAlbums` album type pinned to
 `alphabeticalByName`; Section 1 row format aligned with Section 6.4;
 `a`-key registration check added to Section 7.7.
+Rev 3 (2026-12-27, user-approved): Tab/Backtab join the three-tab cycle —
+bound to `showAlbums` together with `a`; the "playlists" binding keeps `L`
+only. Section 7.7's "do not bind Tab to albums" is superseded.
 
 Implementer may change nothing about the design decisions below without approval. Implied patterns (naming, layout, error strings) must match the existing code.
 
@@ -468,29 +471,32 @@ func (a *App) showAlbums() {
 
 ### 7.7 `ui/components.go` — keybinding registration
 
-Next to the `"playlists"` binding (line 257):
+Rev 3 (user-approved): Tab/Backtab advance the three-tab strip
+(Library → Albums → Playlists → Library). The global handler only reaches
+this from the songs page — the album and playlist modals intercept Tab in
+their own HandleKey (Sections 6.3 / 7.5) — so from the songs page the next
+stop is Albums. Bind Tab/Backtab and `a` to the same action:
 
 ```go
 km.RegisterKeyBinding(
 	KeyAction{name: "albums", handler: a.showAlbums},
-	[]tcell.Key{},
+	[]tcell.Key{tcell.KeyTab, tcell.KeyBacktab},
 	[]rune{'a'},
 )
 ```
+
+The `"playlists"` binding keeps `L` only (no keys); `L` from the songs page
+still jumps straight to Playlists.
 
 Before registering, confirm `a` is not already bound elsewhere
 (`grep -rn "rune{'a'}" ui/`): playlists are read-only so no conflict is
 expected — verify, don't assume.
 
-Do not bind Tab to albums. Tab keeps its existing meaning (switch to
-Playlists); the check in Section 7.3 routes Tab through AlbumView's handler
-when the Albums page is showing. Existing Tab behavior on the songs and
-playlists pages is unchanged.
-
 ### 7.8 `ui/help.go`
 
-Update the navigation keys section: add `a` → "Browse Albums" next to the
-Tab / L line (line 54). Match the existing formatting exactly.
+Update the navigation keys section (line 54 area), Rev 3 wording: `Tab` →
+"Cycle Library / Albums / Playlists", `a` → "Browse Albums", `L` →
+"Playlists". Match the existing formatting exactly (12-cell key column).
 
 ## 8. Error handling matrix
 
@@ -618,8 +624,8 @@ Manual acceptance (real server, terminal):
 2. Second `a` closes it; now-playing text intact in left panel.
 3. Highlight move: left panel shows album cover (braille) + artist/name.
    Server without cover art: text-only, no flicker, no error.
-4. Tab from Albums goes to Playlists; L inside Playlists still closes it
-   (existing behavior); `/` from Albums focuses search.
+4. Tab cycles the three tabs (Library → Albums → Playlists → Library);
+   L inside Playlists still closes it; `/` from Albums focuses search.
 5. Enter opens album: songs table shows tracks in album order; playback walks
    them sequentially (play first track — confirm auto-play matches playlist).
 6. ESC from album tracks returns to Library with search box cleared.

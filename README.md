@@ -190,8 +190,9 @@ navicli
 
 **Search & Info:**
 - `/`: Open search
-- `Tab` / `L`: Switch between Library and Playlists
+- `Tab`: Cycle Library / Albums / Playlists
 - `a`: Browse Albums
+- `L`: Playlists
 - `?`: Show help panel
 - `ESC`: Back one level: close help / leave Albums or Playlists page / clear search / exit
 - `Ctrl+C`: Force quit
@@ -208,7 +209,8 @@ navicli
 
 ### Playlists
 
-1. Press `Tab` (or `L`) to switch to the Playlists page
+1. Press `L` (or keep pressing `Tab`: Library → Albums → Playlists) to
+   switch to the Playlists page
 2. Move with `j`/`k`; press `Enter` to open a playlist
 3. The right panel switches to the playlist's tracks and the title bar
    shows `Playlists › <name>`; playback follows the playlist order

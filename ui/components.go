@@ -264,13 +264,17 @@ func (a *App) setupKeyBindings() {
 
 	km.RegisterKeyBinding(
 		KeyAction{name: "playlists", handler: a.showPlaylists},
-		[]tcell.Key{tcell.KeyTab, tcell.KeyBacktab},
+		[]tcell.Key{},
 		[]rune{'L'},
 	)
 
+	// Tab/Backtab advance the three-tab strip (Library → Albums → Playlists →
+	// Library). The global handler only reaches this from the songs page — the
+	// album and playlist modals intercept Tab in their own HandleKey — so from
+	// here the next stop is Albums.
 	km.RegisterKeyBinding(
 		KeyAction{name: "albums", handler: a.showAlbums},
-		[]tcell.Key{},
+		[]tcell.Key{tcell.KeyTab, tcell.KeyBacktab},
 		[]rune{'a'},
 	)
 
