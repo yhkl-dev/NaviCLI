@@ -50,9 +50,11 @@ type App struct {
 	searchInput  *tview.InputField
 	helpView     *HelpView
 	playlistView *PlaylistView
-	// isSearchMode and playlist are only touched by the UI goroutine.
+	albumView    *AlbumView
+	// isSearchMode, playlist, and album are only touched by the UI goroutine.
 	isSearchMode bool
 	playlist     *domain.Playlist // non-nil while a playlist is on screen (title bar)
+	album        *domain.Album    // non-nil while an album is on screen (title bar)
 	searchSeq    uint64           // increments per search; late responses with an old seq are ignored
 	audioMonitor *device.AudioMonitor
 	tickCount    atomic.Int64

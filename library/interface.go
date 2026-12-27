@@ -7,6 +7,8 @@ type Library interface {
 	SearchSongs(query string, limit int) ([]domain.Song, error)
 	GetPlaylists() ([]domain.Playlist, error)
 	GetPlaylist(id string) ([]domain.Song, error)
+	GetAlbums() ([]domain.Album, error)
+	GetAlbum(id string) ([]domain.Song, error)
 	GetPlayURL(songID string) string
 	GetCoverArtURL(coverArtID string) string
 	LoadSongsCached() ([]domain.Song, bool)

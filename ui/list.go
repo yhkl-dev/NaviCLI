@@ -26,10 +26,14 @@ const (
 	listLibrary  listKind = iota // sourceSongs == librarySongs
 	listSearch                   // sourceSongs == search results
 	listPlaylist                 // sourceSongs == one playlist's tracks; playlist non-nil
+	listAlbum                    // sourceSongs == one album's tracks; album non-nil
 )
 
 // currentKind reports which list is displayed. UI goroutine only.
 func (a *App) currentKind() listKind {
+	if a.album != nil {
+		return listAlbum
+	}
 	if a.playlist != nil {
 		return listPlaylist
 	}
@@ -48,23 +52,32 @@ func tabLabel(label string, active bool) string {
 	return "[" + tagFgFaint + "]" + label + "[-:-:-]"
 }
 
-// tabStrip is the right title bar's tab row. The Playlists tab is active
-// while its page is showing or while a playlist's tracks are on screen.
-// UI goroutine only.
+// tabStrip is the right title bar's tab row. A tab is active while its page
+// is showing or while its kind of list is on screen. UI goroutine only.
 func (a *App) tabStrip() string {
+	albumsActive := (a.albumView != nil && a.albumView.IsActive()) || a.currentKind() == listAlbum
 	playlistsActive := (a.playlistView != nil && a.playlistView.IsActive()) || a.currentKind() == listPlaylist
-	return tabLabel("Library", !playlistsActive) + "  " + tabLabel("Playlists", playlistsActive)
+	libActive := !albumsActive && !playlistsActive
+	return tabLabel("Library", libActive) + "  " +
+		tabLabel("Albums", albumsActive) + "  " +
+		tabLabel("Playlists", playlistsActive)
 }
 
 // contextLabel names what the Library tab is showing: nothing, a search,
-// or the open playlist (name truncated to 16 runes so the page info fits
-// in 80 columns). UI goroutine only.
+// the open playlist, or the open album (name truncated to 16 runes so the
+// page info fits in 80 columns). UI goroutine only.
 func (a *App) contextLabel() string {
 	switch a.currentKind() {
 	case listSearch:
 		return "  [" + tagFgDim + "]› Search[-:-:-]"
 	case listPlaylist:
 		r := []rune(a.playlist.Name)
+		if len(r) > 16 {
+			r = append(r[:16:16], '…')
+		}
+		return "  [" + tagFgDim + "]› " + string(r) + "[-:-:-]"
+	case listAlbum:
+		r := []rune(a.album.Name)
 		if len(r) > 16 {
 			r = append(r[:16:16], '…')
 		}
@@ -140,13 +153,15 @@ func (a *App) installLibrary(songs []domain.Song) {
 	if a.currentKind() != listLibrary {
 		return
 	}
-	a.showList(songs, nil)
+	a.showList(songs, nil, nil)
 }
 
 // showList swaps the list on screen: back to page 1, sort, redraw.
-// UI goroutine only.
-func (a *App) showList(src []domain.Song, pl *domain.Playlist) {
+// pl and al are mutually exclusive: the list is a playlist, an album, or
+// neither (library/search) — never both. UI goroutine only.
+func (a *App) showList(src []domain.Song, pl *domain.Playlist, al *domain.Album) {
 	a.playlist = pl
+	a.album = al
 	a.songsMu.Lock()
 	a.sourceSongs = src
 	a.totalPages = (len(src) + a.pageSize - 1) / a.pageSize
@@ -174,5 +189,5 @@ func (a *App) returnToLibrary() {
 	a.songsMu.RLock()
 	lib := a.librarySongs
 	a.songsMu.RUnlock()
-	a.showList(lib, nil)
+	a.showList(lib, nil, nil)
 }

@@ -83,6 +83,15 @@ func (pv *PlaylistView) HandleKey(event *tcell.EventKey) *tcell.EventKey {
 	case event.Rune() == '?':
 		pv.app.showHelp()
 		return nil
+	case event.Rune() == 'a':
+		// While the playlists page is active, 'a' jumps directly to Albums.
+		// Without this, 'a' is swallowed by the modal capture and does
+		// nothing, which feels broken next to Tab.
+		pv.Close()
+		if pv.app.albumView != nil {
+			pv.app.albumView.Show()
+		}
+		return nil
 	case event.Rune() == 'j':
 		return tcell.NewEventKey(tcell.KeyDown, 0, tcell.ModNone)
 	case event.Rune() == 'k':
@@ -213,5 +222,5 @@ func (a *App) applyPlaylist(pl *domain.Playlist, songs []domain.Song) {
 	a.songsMu.Lock()
 	a.sortMode = len(sortModes) - 1 // Default
 	a.songsMu.Unlock()
-	a.showList(songs, pl)
+	a.showList(songs, pl, nil)
 }

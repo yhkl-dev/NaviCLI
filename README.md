@@ -25,6 +25,7 @@ A lightweight command line music player for Navidrome, written in Go.
 - Play/pause/skip with real-time progress bar and spinner
 - Integrated search with in-place results (up to 100 matches)
 - Browse and play server playlists (`Tab` / `L`, read-only)
+- Browse and play server albums (`a`, read-only, with cover-art preview)
 - Volume control with visual bar
 - Album cover art rendered as truecolor braille thumbnails
 - Now Playing panel: cover art, track metadata, audio specs (format, bitrate, channels, size, plays)
@@ -190,8 +191,9 @@ navicli
 **Search & Info:**
 - `/`: Open search
 - `Tab` / `L`: Switch between Library and Playlists
+- `a`: Browse Albums
 - `?`: Show help panel
-- `ESC`: Back one level: close help / leave Playlists page / clear search / exit
+- `ESC`: Back one level: close help / leave Albums or Playlists page / clear search / exit
 - `Ctrl+C`: Force quit
 
 ### Search
@@ -222,6 +224,20 @@ to `Default`; press `s` to change it after returning to the library.
 The Playlists page lists each playlist with its song count and total duration
 (plus the owner when it belongs to someone else), and a hint line at the bottom.
 
+### Albums
+
+1. Press `a` to open the Albums page
+2. Move with `j`/`k`; the left panel previews the highlighted album's cover
+   art (braille thumbnail) and metadata
+3. Press `Enter` to open an album — the right panel switches to its tracks and
+   the title bar shows `Albums › <name>`; playback follows the album order
+4. Press `ESC` to return to the library, or `Tab` to jump to the Playlists page
+
+Album support is read-only, like playlists. The album list costs no extra
+network requests: album metadata is captured during the library scan and held
+in memory, so the page opens instantly. Servers without cover art degrade to a
+text-only preview.
+
 ### Display Information
 
 When playing, the Now Playing panel shows:
@@ -231,10 +247,10 @@ When playing, the Now Playing panel shows:
 - Connection status dot (teal = connected, red = disconnected)
 - Repeat mode indicator (shown in the title bar)
 
-The title bar above the song list has two tabs, `Library` and `Playlists`; the
-active one is highlighted in teal. It also shows what the Library tab is
-displaying (`› Search` or `› <playlist name>`), the current page, the song
-count, and the sort mode.
+The title bar above the song list has three tabs, `Library`, `Albums`, and
+`Playlists`; the active one is highlighted in teal. It also shows what the
+Library tab is displaying (`› Search`, `› <album name>`, or
+`› <playlist name>`), the current page, the song count, and the sort mode.
 
 The song list shows two lines per song:
 - Title (bold) + duration (right-aligned)
@@ -258,6 +274,7 @@ make screenshots demo
 - [x] Publish to Homebrew
 - [ ] Add lyrics support
 - [x] Add playlist support (read-only: browse and play)
+- [x] Add album support (read-only: browse, cover preview, play)
 - [ ] Add favorites/bookmarking
 - [x] Add shuffle/repeat modes
 - [x] Cross-platform builds (Linux)

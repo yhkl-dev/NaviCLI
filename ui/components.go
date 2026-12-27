@@ -44,6 +44,7 @@ func (a *App) createHomepage() {
 
 	a.helpView = NewHelpView(a)
 	a.playlistView = NewPlaylistView(a)
+	a.albumView = NewAlbumView(a)
 
 	a.setupSearchInput()
 	a.setupInputHandlers()
@@ -61,8 +62,9 @@ func (a *App) createHomepage() {
 		SetDynamicColors(true).
 		SetText("[" + tagFg + "]Library")
 
-	// The right panel is two tab pages: the song list (search box on top)
-	// and the playlist browser. The title bar above them carries the tabs.
+	// The right panel is three tab pages: the song list (search box on top),
+	// the album browser, and the playlist browser. The title bar above them
+	// carries the tabs.
 	a.rightPages = tview.NewPages()
 	a.rightPages.AddPage("songs", tview.NewFlex().
 		SetDirection(tview.FlexRow).
@@ -70,6 +72,11 @@ func (a *App) createHomepage() {
 		AddItem(a.searchInput, 1, 0, false).
 		AddItem(nil, 1, 0, false).
 		AddItem(a.songTable, 0, 1, true), true, true)
+	a.rightPages.AddPage("albums", tview.NewFlex().
+		SetDirection(tview.FlexRow).
+		AddItem(nil, 1, 0, false).
+		AddItem(a.albumView.list, 0, 1, true).
+		AddItem(a.albumView.hint, 1, 0, false), true, false)
 	a.rightPages.AddPage("playlists", tview.NewFlex().
 		SetDirection(tview.FlexRow).
 		AddItem(nil, 1, 0, false).
@@ -262,6 +269,12 @@ func (a *App) setupKeyBindings() {
 	)
 
 	km.RegisterKeyBinding(
+		KeyAction{name: "albums", handler: a.showAlbums},
+		[]tcell.Key{},
+		[]rune{'a'},
+	)
+
+	km.RegisterKeyBinding(
 		KeyAction{name: "sort", handler: a.cycleSortMode},
 		[]tcell.Key{},
 		[]rune{'s'},
@@ -290,6 +303,12 @@ func (a *App) setupGlobalInputHandler() {
 			return a.playlistView.HandleKey(event)
 		}
 
+		// The album modal gets every key the same way (they are never both
+		// active; the playlist guard above is checked first).
+		if a.albumView != nil && a.albumView.IsActive() {
+			return a.albumView.HandleKey(event)
+		}
+
 		// The search box must receive typing: the global bindings below would
 		// otherwise consume every bound rune (L, n, s, ...) before InputField
 		// sees it. ESC / Down / Tab are handled by searchInput's own
@@ -305,7 +324,7 @@ func (a *App) setupGlobalInputHandler() {
 		switch event.Key() {
 		case tcell.KeyEsc:
 			switch a.currentKind() {
-			case listSearch, listPlaylist:
+			case listSearch, listPlaylist, listAlbum:
 				a.returnToLibrary()
 			default:
 				a.handleExit()
@@ -396,17 +415,21 @@ func (a *App) applySearchResult(req uint64, songs []domain.Song) {
 	if !a.isSearchMode || a.searchSeq != req {
 		return
 	}
-	a.showList(songs, nil)
+	a.showList(songs, nil, nil)
 	a.searchInput.SetFieldBackgroundColor(tcell.ColorDefault)
 	a.focusMainList()
 }
 
 // focusMainList hands focus to the list the right panel is showing: the
-// playlists page hides the song table, so focusing it unconditionally would
-// leave j/k and Enter driving an invisible list.
+// playlists and albums pages hide the song table, so focusing it
+// unconditionally would leave j/k and Enter driving an invisible list.
 func (a *App) focusMainList() {
 	if a.playlistView != nil && a.playlistView.IsActive() {
 		a.tviewApp.SetFocus(a.playlistView.list)
+		return
+	}
+	if a.albumView != nil && a.albumView.IsActive() {
+		a.tviewApp.SetFocus(a.albumView.list)
 		return
 	}
 	a.tviewApp.SetFocus(a.songTable)
