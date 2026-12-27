@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 
 	"github.com/gdamore/tcell/v2"
@@ -14,14 +15,17 @@ import (
 // Read-only: it lists the server's albums, previews the highlighted one in
 // the left status panel, and opens one with Enter to play it in album order.
 type AlbumView struct {
-	app      *App
-	list     *tview.List
-	hint     *tview.TextView
-	isActive bool
-	albums   []domain.Album
-	loaded   bool
-	loadSeq  uint64 // late list responses with an old seq are dropped
-	openSeq  uint64 // late album-track responses with an old seq are dropped
+	app         *App
+	list        *tview.List
+	searchInput *tview.InputField
+	hint        *tview.TextView
+	isActive    bool
+	albums      []domain.Album // full list, in server order
+	filter      string         // lowercased search query (UI goroutine only)
+	shown       []domain.Album // filtered rows on screen (UI goroutine only)
+	loaded      bool
+	loadSeq     uint64 // late list responses with an old seq are dropped
+	openSeq     uint64 // late album-track responses with an old seq are dropped
 
 	// Cover preview state. Always guarded by previewMu except the isActive
 	// flag (UI goroutine only). The cache stores rendered panel text, not
@@ -58,9 +62,27 @@ func NewAlbumView(app *App) *AlbumView {
 		SetSelectedFunc(av.openSelected).
 		SetChangedFunc(av.previewChanged)
 
+	// The album filter mirrors the songs-page search box: same styling, same
+	// label, live filtering over the in-memory list.
+	av.searchInput = tview.NewInputField().
+		SetLabel("[" + tagFgFaint + "]/ ").
+		SetFieldWidth(0).
+		SetPlaceholder("filter albums").
+		SetPlaceholderStyle(tcell.StyleDefault.
+			Background(tcell.ColorDefault).
+			Foreground(colFgFaint)).
+		SetFieldBackgroundColor(tcell.ColorDefault)
+	av.searchInput.SetBorder(false)
+	av.searchInput.SetChangedFunc(av.applyFilter)
+	av.searchInput.SetDoneFunc(func(key tcell.Key) {
+		if key == tcell.KeyEnter {
+			av.app.tviewApp.SetFocus(av.list)
+		}
+	})
+
 	av.hint = tview.NewTextView().
 		SetDynamicColors(true).
-		SetText("[" + tagFgFaint + "]  Enter open · Tab playlists · ESC back[-]")
+		SetText("[" + tagFgFaint + "]  Enter open · / filter · Tab playlists · ESC back[-]")
 
 	return av
 }
@@ -70,6 +92,9 @@ func (av *AlbumView) Show() {
 	av.isActive = true
 	av.app.rightPages.SwitchToPage("albums")
 	av.app.tviewApp.SetFocus(av.list)
+	// SetText triggers SetChangedFunc, which applies the (now empty) filter:
+	// a stale filter never survives a reopen.
+	av.searchInput.SetText("")
 	av.load()
 	av.app.updateSortTitle()
 }
@@ -98,6 +123,22 @@ func (av *AlbumView) IsActive() bool { return av.isActive }
 // handles arrows, PgUp/PgDn and Home/End natively. Tab must be intercepted
 // here because tview.List also treats it as Down.
 func (av *AlbumView) HandleKey(event *tcell.EventKey) *tcell.EventKey {
+	// While the album filter box has focus it receives typing: ESC clears the
+	// filter and returns to the list (it must not close the tab), Down/Tab
+	// hand over to the list. Everything else passes through to the InputField.
+	if av.app.tviewApp.GetFocus() == av.searchInput {
+		switch event.Key() {
+		case tcell.KeyEscape:
+			av.clearFilter()
+			av.app.tviewApp.SetFocus(av.list)
+			return nil
+		case tcell.KeyDown, tcell.KeyTab:
+			av.app.tviewApp.SetFocus(av.list)
+			return nil
+		}
+		return event
+	}
+
 	switch {
 	case event.Key() == tcell.KeyEscape,
 		event.Rune() == 'a':
@@ -109,9 +150,7 @@ func (av *AlbumView) HandleKey(event *tcell.EventKey) *tcell.EventKey {
 		av.app.playlistView.Show()
 		return nil
 	case event.Rune() == '/':
-		// The search box only exists on the songs page: switch first.
-		av.Close()
-		av.app.tviewApp.SetFocus(av.app.searchInput)
+		av.app.tviewApp.SetFocus(av.searchInput)
 		return nil
 	case event.Rune() == '?':
 		av.app.showHelp()
@@ -164,25 +203,52 @@ func (av *AlbumView) finishLoad(seq uint64, albums []domain.Album, err error) {
 	av.render()
 }
 
-// render fills the list: one row per album, "  Artist — Name" with the song
-// count as secondary text. No ▶ marker: albums are not "current"; the
-// now-playing cover stays in the left panel.
+// render fills the list with the filtered album view: one row per album,
+// "  Artist — Name" with the song count as secondary text. shown holds
+// exactly what is on screen (the "No matches" row is not an album), so row
+// indices stay valid for opening and previewing. No ▶ marker: albums are not
+// "current"; the now-playing cover stays in the left panel.
 func (av *AlbumView) render() {
 	av.clearItems()
+	av.shown = nil
 	for _, al := range av.albums {
+		if av.filter != "" &&
+			!strings.Contains(strings.ToLower(al.Artist), av.filter) &&
+			!strings.Contains(strings.ToLower(al.Name), av.filter) {
+			continue
+		}
+		av.shown = append(av.shown, al)
 		main := "  " + al.Artist + " — " + al.Name
 		sub := fmt.Sprintf("%d songs", al.SongCount)
 		av.list.AddItem(main, sub, 0, nil)
 	}
+	if len(av.shown) == 0 {
+		av.list.AddItem("No matches", "", 0, nil)
+	}
+}
+
+// applyFilter stores the lowercased query and re-renders. Filtering is live
+// per keystroke: the album list is already in memory, so it costs no network.
+func (av *AlbumView) applyFilter(text string) {
+	av.filter = strings.ToLower(strings.TrimSpace(text))
+	if av.loaded {
+		av.render()
+	}
+}
+
+// clearFilter empties the box; SetText triggers SetChangedFunc, which applies
+// the (now empty) filter.
+func (av *AlbumView) clearFilter() {
+	av.searchInput.SetText("")
 }
 
 // openSelected opens the album under the cursor and closes the modal.
-// The Loading.../Failed rows are not albums and do nothing.
+// The Loading.../Failed/No matches rows are not albums and do nothing.
 func (av *AlbumView) openSelected(index int, _, _ string, _ rune) {
-	if !av.loaded || index < 0 || index >= len(av.albums) {
+	if !av.loaded || index < 0 || index >= len(av.shown) {
 		return
 	}
-	al := av.albums[index]
+	al := av.shown[index]
 	av.Close()
 	av.openAlbum(al)
 }
@@ -267,10 +333,10 @@ func (av *AlbumView) clearItems() {
 // accepted: resize is rare, and surviving it would mean caching decoded
 // images, the exact cost this design avoids.
 func (av *AlbumView) previewChanged(index int, _, _ string, _ rune) {
-	if !av.loaded || index < 0 || index >= len(av.albums) {
+	if !av.loaded || index < 0 || index >= len(av.shown) {
 		return
 	}
-	al := av.albums[index]
+	al := av.shown[index]
 	av.previewSeq++
 	seq := av.previewSeq
 

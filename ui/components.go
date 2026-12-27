@@ -75,6 +75,8 @@ func (a *App) createHomepage() {
 	a.rightPages.AddPage("albums", tview.NewFlex().
 		SetDirection(tview.FlexRow).
 		AddItem(nil, 1, 0, false).
+		AddItem(a.albumView.searchInput, 1, 0, false).
+		AddItem(nil, 1, 0, false).
 		AddItem(a.albumView.list, 0, 1, true).
 		AddItem(a.albumView.hint, 1, 0, false), true, false)
 	a.rightPages.AddPage("playlists", tview.NewFlex().

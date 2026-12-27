@@ -112,6 +112,124 @@ func TestAlbumViewShowError(t *testing.T) {
 	}
 }
 
+func TestAlbumSearchFiltersList(t *testing.T) {
+	a := newHomepageTestApp()
+	a.library = &albumTestLibrary{albums: albumFixtures, songs: albumSongs}
+	av := a.albumView
+
+	av.Show()
+	av.finishLoad(av.loadSeq, albumFixtures, nil)
+	if av.list.GetItemCount() != 2 {
+		t.Fatalf("want 2 rows, got %d", av.list.GetItemCount())
+	}
+
+	// Typing filters live: artist match only, query trimmed and case-folded.
+	av.applyFilter(" Miles ")
+	if len(av.shown) != 1 || av.shown[0].Name != "Kind of Blue" {
+		t.Fatalf("artist filter mismatch: %+v", av.shown)
+	}
+	main, _ := av.list.GetItemText(0)
+	if main != "  Miles Davis — Kind of Blue" {
+		t.Fatalf("filtered row wrong: %q", main)
+	}
+
+	// Name match works too.
+	av.applyFilter("train")
+	if len(av.shown) != 1 || av.shown[0].Name != "Blue Train" {
+		t.Fatalf("name filter mismatch: %+v", av.shown)
+	}
+
+	// Open the filtered row: the shown index maps to the shown album, not
+	// the unfiltered list position.
+	av.openSelected(0, "", "", 0)
+	av.finishOpenAlbum(av.openSeq, &av.shown[0], albumSongs, nil)
+	if a.album == nil || a.album.Name != "Blue Train" {
+		t.Fatalf("opened wrong album: %+v", a.album)
+	}
+}
+
+func TestAlbumSearchNoMatches(t *testing.T) {
+	a := newHomepageTestApp()
+	a.library = &albumTestLibrary{albums: albumFixtures}
+	av := a.albumView
+
+	av.Show()
+	av.finishLoad(av.loadSeq, albumFixtures, nil)
+
+	av.applyFilter("zzz")
+	if av.list.GetItemCount() != 1 {
+		t.Fatalf("want single No matches row, got %d", av.list.GetItemCount())
+	}
+	main, _ := av.list.GetItemText(0)
+	if main != "No matches" {
+		t.Fatalf("want No matches row, got %q", main)
+	}
+
+	// Enter on the placeholder row is a no-op: shown is empty.
+	av.openSelected(0, "", "", 0)
+	if a.album != nil {
+		t.Fatal("Enter on No matches must be a no-op")
+	}
+}
+
+func TestAlbumSearchSlashFocusesInput(t *testing.T) {
+	a := newHomepageTestApp()
+	a.library = &albumTestLibrary{albums: albumFixtures}
+	av := a.albumView
+
+	av.Show()
+	av.finishLoad(av.loadSeq, albumFixtures, nil)
+
+	if ev := av.HandleKey(tcell.NewEventKey(tcell.KeyRune, '/', tcell.ModNone)); ev != nil {
+		t.Fatalf("'/' should be consumed, got %v", ev)
+	}
+	if !av.IsActive() {
+		t.Fatal("'/' must stay on the albums page")
+	}
+	if a.tviewApp.GetFocus() != av.searchInput {
+		t.Fatal("'/' did not focus the album filter")
+	}
+}
+
+func TestAlbumSearchEscapeClearsFilter(t *testing.T) {
+	a := newHomepageTestApp()
+	a.library = &albumTestLibrary{albums: albumFixtures}
+	av := a.albumView
+
+	av.Show()
+	av.finishLoad(av.loadSeq, albumFixtures, nil)
+	// Type through the real path: SetText fires changed → applyFilter, so
+	// filter and input text stay in sync the way production keeps them.
+	av.searchInput.SetText("train")
+	if len(av.shown) != 1 {
+		t.Fatalf("filter not applied through the input: %+v", av.shown)
+	}
+
+	// While the filter box has focus, ESC clears the filter and returns to
+	// the list — it must not close the tab.
+	a.tviewApp.SetFocus(av.searchInput)
+	if ev := av.HandleKey(tcell.NewEventKey(tcell.KeyEscape, 0, tcell.ModNone)); ev != nil {
+		t.Fatalf("ESC should be consumed, got %v", ev)
+	}
+	if !av.IsActive() {
+		t.Fatal("ESC in the filter box must not close the albums page")
+	}
+	if av.filter != "" || len(av.shown) != 2 {
+		t.Fatalf("filter not cleared: %q / %+v", av.filter, av.shown)
+	}
+	if a.tviewApp.GetFocus() != av.list {
+		t.Fatal("ESC did not return focus to the list")
+	}
+
+	// A second ESC (now on the list) closes the tab.
+	if ev := av.HandleKey(tcell.NewEventKey(tcell.KeyEscape, 0, tcell.ModNone)); ev != nil {
+		t.Fatalf("ESC should be consumed, got %v", ev)
+	}
+	if av.IsActive() {
+		t.Fatal("second ESC did not close the view")
+	}
+}
+
 func TestAlbumViewEnterOpensAlbum(t *testing.T) {
 	a := newHomepageTestApp()
 	a.library = &albumTestLibrary{albums: albumFixtures, songs: albumSongs}
@@ -241,6 +359,7 @@ func TestAlbumViewPreviewTextOnly(t *testing.T) {
 	// albumFixtures[1] (Kind of Blue) has no CoverArt.
 	av.albums = albumFixtures
 	av.loaded = true
+	av.render() // populate shown, the filtered view open/preview index into
 	av.previewChanged(1, "", "", 0)
 
 	got := a.statusBar.GetText(false)
@@ -260,6 +379,7 @@ func TestAlbumViewPreviewWithCachedCover(t *testing.T) {
 
 	av.albums = albumFixtures
 	av.loaded = true
+	av.render() // populate shown, the filtered view open/preview index into
 	coverText := "[#ff0000:#ff0000]" + brailleMarker + "[-:-:-]"
 	cols := a.coverCols()
 	av.storeCover("cv1", cols, coverText)
@@ -288,6 +408,7 @@ func TestAlbumViewPreviewCacheMissTextFirst(t *testing.T) {
 
 	av.albums = albumFixtures
 	av.loaded = true
+	av.render() // populate shown, the filtered view open/preview index into
 	// CoverArt set, cache empty: metadata must appear immediately. The
 	// background fetch fails (the fake library has no URL), so the preview
 	// stays text-only — the UI never blocks on the network.
@@ -310,6 +431,7 @@ func TestAlbumViewStalePreviewDropped(t *testing.T) {
 
 	av.albums = albumFixtures
 	av.loaded = true
+	av.render() // populate shown, the filtered view open/preview index into
 	av.previewChanged(0, "", "", 0)
 	textAfterTrigger := a.statusBar.GetText(false)
 

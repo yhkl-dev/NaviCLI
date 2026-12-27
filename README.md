@@ -25,7 +25,7 @@ A lightweight command line music player for Navidrome, written in Go.
 - Play/pause/skip with real-time progress bar and spinner
 - Integrated search with in-place results (up to 100 matches)
 - Browse and play server playlists (`Tab` / `L`, read-only)
-- Browse and play server albums (`a`, read-only, with cover-art preview)
+- Browse and play server albums (`a`, read-only, cover-art preview, live filter)
 - Volume control with visual bar
 - Album cover art rendered as truecolor braille thumbnails
 - Now Playing panel: cover art, track metadata, audio specs (format, bitrate, channels, size, plays)
@@ -189,7 +189,7 @@ navicli
 - `s`: Cycle sort mode (Random / Title / Artist / Album / Default)
 
 **Search & Info:**
-- `/`: Open search
+- `/`: Open search (on the Albums page: filter albums)
 - `Tab`: Cycle Library / Albums / Playlists
 - `a`: Browse Albums
 - `L`: Playlists
@@ -231,9 +231,11 @@ The Playlists page lists each playlist with its song count and total duration
 1. Press `a` to open the Albums page
 2. Move with `j`/`k`; the left panel previews the highlighted album's cover
    art (braille thumbnail) and metadata
-3. Press `Enter` to open an album — the right panel switches to its tracks and
+3. Press `/` to filter by artist or name — filtering is local and instant;
+   `ESC` in the filter box clears it
+4. Press `Enter` to open an album — the right panel switches to its tracks and
    the title bar shows `Albums › <name>`; playback follows the album order
-4. Press `ESC` to return to the library, or `Tab` to jump to the Playlists page
+5. Press `ESC` to return to the library, or `Tab` to jump to the Playlists page
 
 Album support is read-only, like playlists. The album list costs no extra
 network requests: album metadata is captured during the library scan and held

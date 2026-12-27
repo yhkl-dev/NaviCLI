@@ -1,6 +1,6 @@
 # Album View — Implementation Document
 
-Status: approved design, not yet implemented.
+Status: implemented on branch feat/album-view (Rev 2–4 designs).
 Base commit: `d0a39bf` (v2.2.8). File/line references anchor to this commit.
 Rev 2 (2026-12-27): cover preview caches bounded rendered text instead of
 decoded images (Section 6.5); `fetchAlbums` album type pinned to
@@ -9,6 +9,10 @@ decoded images (Section 6.5); `fetchAlbums` album type pinned to
 Rev 3 (2026-12-27, user-approved): Tab/Backtab join the three-tab cycle —
 bound to `showAlbums` together with `a`; the "playlists" binding keeps `L`
 only. Section 7.7's "do not bind Tab to albums" is superseded.
+Rev 4 (2026-12-27, user-approved): album search via local filtering — the
+Albums page gains its own filter box; `/` focuses it (no page switch); typing
+filters the in-memory list live. Section 2's "album search" exclusion and
+Section 6.3's `/` routing are superseded.
 
 Implementer may change nothing about the design decisions below without approval. Implied patterns (naming, layout, error strings) must match the existing code.
 
@@ -28,7 +32,7 @@ Read-only, like playlists: no editing, no creating, no deleting.
 ## 2. Out of scope
 
 - Cover-art grid or thumbnails in the album list (possible v2)
-- Album search, genre/year filtering
+- Genre/year filtering (album search via local filter landed in Rev 4)
 - Album/playlist write operations
 - Persisting the album list to disk (memory-cache only)
 - Any change to the songs page, search, or playlist behavior
@@ -186,14 +190,17 @@ there.
 // Read-only: it lists the server's albums, previews the highlighted one in
 // the left status panel, and opens one with Enter to play it in album order.
 type AlbumView struct {
-	app      *App
-	list     *tview.List
-	hint     *tview.TextView
-	isActive bool
-	albums   []domain.Album
-	loaded   bool
-	loadSeq  uint64 // late list responses with an old seq are dropped
-	openSeq  uint64 // late album-track responses with an old seq are dropped
+	app         *App
+	list        *tview.List
+	searchInput *tview.InputField
+	hint        *tview.TextView
+	isActive    bool
+	albums      []domain.Album // full list, in server order
+	filter      string         // lowercased search query (UI goroutine only)
+	shown       []domain.Album // filtered rows on screen (UI goroutine only)
+	loaded      bool
+	loadSeq     uint64 // late list responses with an old seq are dropped
+	openSeq     uint64 // late album-track responses with an old seq are dropped
 
 	// Cover preview state. Always guarded by previewMu except the isActive
 	// flag (UI goroutine only). The cache stores rendered panel text, not
@@ -220,14 +227,18 @@ Copy `NewPlaylistView` (`ui/playlists.go:26`):
   `colSelection`), `ShowSecondaryText(true)`, `SetHighlightFullLine(true)`.
 - `SetSelectedFunc(pv.openSelected)` — Enter opens the album.
 - `SetChangedFunc(...)` — highlight change triggers preview (Section 6.5).
-- Hint text: `"[" + tagFgFaint + "]  Enter open · Tab playlists · ESC back[-]"`.
+- Rev 4: `searchInput` mirrors the songs-page search box (same styling, same
+  `"/ "` label, placeholder `filter albums`); `SetChangedFunc(applyFilter)`
+  filters live; Enter hands focus to the list.
+- Hint text: `"[" + tagFgFaint + "]  Enter open · / filter · Tab playlists · ESC back[-]"`.
 
 ### 6.2 `Show` / `Close` / `IsActive`
 
 Exactly the `Show`/`Close` contract of PlaylistView, with these differences:
 
-- `Show`: switch `a.rightPages` to page `"albums"`, focus `pv.list`, `load()`,
-  `a.updateSortTitle()`.
+- `Show`: switch `a.rightPages` to page `"albums"`, focus `pv.list`, reset the
+  filter (`searchInput.SetText("")` triggers `changed`, so a stale filter
+  never survives a reopen), `load()`, `a.updateSortTitle()`.
 - `Close`: `isActive = false`, bump `previewSeq` (cancels in-flight preview
   fetches), switch `rightPages` to `"songs"`, focus `a.songTable`,
   restore the left panel with `a.statusBar.SetText(a.nowPlayingText())`,
@@ -247,23 +258,37 @@ table:
 | Tab / Backtab | `Close()`, then `pv.app.playlistView.Show()` — next tab |
 | `a` | `Close()` — toggle off, back to songs page |
 | `L` | `Close()`, then `pv.app.playlistView.Show()` — same as Tab |
-| `/` | `Close()`, focus `a.searchInput` (search box only exists on the songs page) |
+| `/` | focus `pv.searchInput` — the album page's own filter (Rev 4; stays on the page) |
 | `?` | `a.showHelp()` — global help |
 | `j` / `k` | re-emit as `tcell.KeyDown` / `tcell.KeyUp` |
 | everything else | return the event unchanged (tview List handles arrows, PgUp/PgDn, Home/End) |
+
+Rev 4 — input-focus branch, checked **before** the table: while
+`GetFocus() == pv.searchInput`, the box receives typing — `ESC` clears the
+filter and returns focus to the list (it must **not** close the tab),
+`Down`/`Tab` hand over to the list, everything else falls through to the
+InputField. This mirrors the songs page's `setupSearchInput` capture.
 
 ### 6.4 `load` / `render` / `openSelected` / `openAlbum` / `applyAlbum`
 
 - `load`: identical to `PlaylistView.load` — nil-library guard ("No server"),
   `loadSeq++`, clear, "Loading...", background `a.library.GetAlbums()`,
   `QueueUpdateDraw` with seq check, error row `"Failed: " + err.Error()`.
-- `render`: one row per album. Main text:
+- `render` (Rev 4: filtered): skips albums whose lowercased Artist and Name
+  both miss the lowercased, trimmed `filter`; builds `shown` — exactly the
+  rows on screen — and appends rows. Main text:
   `"  " + Artist + " — " + Name` (exactly this format, two-space indent,
   em dash, one space each side). Secondary text: `fmt.Sprintf("%d songs",
   SongCount)`. No owner column (albums have no owner). No ▶ marker (albums are
-  not "current"; the now-playing cover stays in the left panel).
-- `openSelected(index, _, _, _)`: nil-guard if `!loaded || index >= len(albums)`,
-  then `Close()` and `openAlbum(albums[index])`.
+  not "current"; the now-playing cover stays in the left panel). Zero matches:
+  a single `"No matches"` row — a placeholder, not an album (`shown` stays
+  empty, so open/preview no-op on it).
+- `applyFilter(text)`: stores `strings.ToLower(strings.TrimSpace(text))` and
+  re-renders when loaded. Filtering is synchronous — the list is already in
+  memory, no seq guard needed.
+- `openSelected(index, _, _, _)`: nil-guard if `!loaded || index >= len(shown)`,
+  then `Close()` and `openAlbum(shown[index])`. Rev 4: index into `shown`, not
+  `albums` — a filtered row's index is not the unfiltered list position.
 - `openAlbum`: mirror `openPlaylist` (`ui/playlists.go:179`) — `openSeq++`,
   background `a.library.GetAlbum(id)`, error → status bar
   `"[" + tagDanger + "]Failed to open album: " + err.Error()`, success →
@@ -303,7 +328,8 @@ const coverCacheMax = 512
 `SetChangedFunc(index, _, _, _)`:
 
 1. If `!loaded` or index out of range: return.
-2. `al := pv.albums[index]`; `previewSeq++` and take the new seq value.
+2. `al := pv.shown[index]` (Rev 4: the filtered row, not the unfiltered list);
+   `previewSeq++` and take the new seq value.
 3. Build the preview text **synchronously** and
    `a.statusBar.SetText(...)` immediately — the UI never blocks on the
    network:
@@ -383,12 +409,15 @@ album    *domain.Album
 
 - After `a.playlistView = NewPlaylistView(a)` (line 46):
   `a.albumView = NewAlbumView(a)`.
-- Add the third page after the `"playlists"` page (line 73), same Flex shape
-  (1-row spacer, list, 1-row hint):
+- Add the third page after the `"playlists"` page (line 73). Rev 4: the
+  albums page carries the filter box, same Flex shape as the songs page
+  (1-row spacer, input, 1-row spacer, list, 1-row hint):
 
 ```go
 a.rightPages.AddPage("albums", tview.NewFlex().
 	SetDirection(tview.FlexRow).
+	AddItem(nil, 1, 0, false).
+	AddItem(a.albumView.searchInput, 1, 0, false).
 	AddItem(nil, 1, 0, false).
 	AddItem(a.albumView.list, 0, 1, true).
 	AddItem(a.albumView.hint, 1, 0, false), true, false)
@@ -510,7 +539,9 @@ Update the navigation keys section (line 54 area), Rev 3 wording: `Tab` →
 | Stale async response (list, tracks, cover) | Dropped by `loadSeq` / `openSeq` / `previewSeq`; UI shows the newest state |
 | `GetAlbum` returns songs without album order info | Not handled specially: Default sort plays them in the order returned, same guarantee playlists give |
 
-Invalid-input cases: none — no user input exists on this tab beyond keypresses.
+Invalid-input cases (Rev 4): the filter box accepts any text; zero matches
+render a single `"No matches"` row and Enter on it is a no-op. No other input
+exists on this tab.
 
 ## 9. Concurrency rules (invariants)
 
@@ -566,6 +597,17 @@ constructed `App`). Named cases:
   main text format `  Artist — Name` asserted verbatim; secondary `N songs`.
 - `TestAlbumViewShowNoLibrary`: no library: "No server" row, Enter no-op.
 - `TestAlbumViewShowError`: failing fake → single `Failed:` row.
+- `TestAlbumSearchFiltersList`: live filtering — artist match, name match,
+  trimmed/case-folded query; opening the filtered row opens the filtered
+  album (shown indexing, not the unfiltered position).
+- `TestAlbumSearchNoMatches`: query with no hit → single `"No matches"` row;
+  Enter on it is a no-op.
+- `TestAlbumSearchSlashFocusesInput`: `/` focuses the album filter and stays
+  on the page (Rev 4 routing).
+- `TestAlbumSearchEscapeClearsFilter`: type through `searchInput.SetText`
+  (the real path — `SetText` fires `changed`), then ESC in the box clears the
+  filter and returns focus to the list without closing the tab; a second ESC
+  closes it.
 - `TestAlbumViewEnterOpensAlbum`: Enter on row 0 → albums page closes,
   song table shows the album's tracks in server order, `app.album` non-nil,
   `tabStrip()` marks Albums active, sort mode is Default.
@@ -625,7 +667,8 @@ Manual acceptance (real server, terminal):
 3. Highlight move: left panel shows album cover (braille) + artist/name.
    Server without cover art: text-only, no flicker, no error.
 4. Tab cycles the three tabs (Library → Albums → Playlists → Library);
-   L inside Playlists still closes it; `/` from Albums focuses search.
+   L inside Playlists still closes it; `/` from Albums focuses the album
+   filter.
 5. Enter opens album: songs table shows tracks in album order; playback walks
    them sequentially (play first track — confirm auto-play matches playlist).
 6. ESC from album tracks returns to Library with search box cleared.
@@ -636,6 +679,10 @@ Manual acceptance (real server, terminal):
 9. Terminal resize while preview visible: no panic; after the resize, moving
    the highlight renders the preview at the new width (see the resize note in
    Section 6.5).
+10. `/` on the Albums page focuses the filter; typing narrows the list live
+    (artist or name substring, case-insensitive); ESC in the box clears it
+    without closing the tab; a query with no hit shows `"No matches"`;
+    reopening the tab resets the filter.
 
 ## 12. Rollback
 
@@ -664,3 +711,5 @@ on disk (`library/cache.go`) is unaffected. Cover cache is in-memory only.
 6. Cover preview (Section 6.5) — 10.2 preview tests, pass them
 7. Wiring: pages, input-capture guard, keybinding, help text
 8. Full verification (Section 11), manual acceptance, README, version bump
+9. Album search (Rev 4): filter box on the page, live `applyFilter`, `shown`
+   slice, input-focus routing in HandleKey — 10.2 search tests, pass them
