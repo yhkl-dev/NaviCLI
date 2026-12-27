@@ -1,5 +1,6 @@
-# Short GIF for the top of the README: switch to the Playlists tab, open a
-# playlist, play. Run from the repository root: `make demo`.
+# Short GIF for the top of the README: open the Albums tab, browse with
+# cover preview, open an album, play. Run from the repository root:
+# `make demo`.
 
 Output screenshot/demo.gif
 
@@ -14,14 +15,16 @@ Enter
 Sleep 2s
 Type "]"
 Sleep 1s
-Tab
+# Albums tab: tab strip, album rows, and the left-panel cover preview.
+Type "a"
 Sleep 2s
 Type "j"
-Sleep 400ms
-Enter
-Sleep 2s
+Sleep 800ms
+Type "j"
+Sleep 800ms
 Enter
 Sleep 3s
+# Back to the library; the now-playing panel is restored.
 Escape
 Sleep 500ms
 Escape

@@ -19,6 +19,7 @@ type AlbumID3 struct {
 	Name      string `json:"name"`
 	Artist    string `json:"artist"`
 	SongCount int    `json:"songCount"`
+	CoverArt  string `json:"coverArt"`
 }
 
 // Playlist mirrors the Subsonic playlist object (getPlaylists.view). NaviCLI

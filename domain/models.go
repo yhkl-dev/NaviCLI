@@ -38,6 +38,15 @@ type Playlist struct {
 	Duration  int // in seconds
 }
 
+// Album is a read-only view of a server album: browse, preview, and play.
+type Album struct {
+	ID        string
+	Name      string
+	Artist    string
+	SongCount int
+	CoverArt  string
+}
+
 type PlayerState struct {
 	currentSong      *Song
 	currentSongIndex int

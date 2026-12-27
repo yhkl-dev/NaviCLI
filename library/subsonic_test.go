@@ -29,7 +29,7 @@ func albumListJSON(n, offset int) string {
 			b.WriteByte(',')
 		}
 		idx := offset + i
-		fmt.Fprintf(&b, `{"id":"al%d","name":"Album %d","artist":"A","songCount":1}`, idx, idx)
+		fmt.Fprintf(&b, `{"id":"al%d","name":"Album %d","artist":"A","songCount":1,"coverArt":"cv%d"}`, idx, idx, idx)
 	}
 	b.WriteString(`]}}}`)
 	return b.String()
@@ -205,6 +205,153 @@ func TestGetAllSongsKeepsAlbumOrder(t *testing.T) {
 		if songs[i].ID != want {
 			t.Fatalf("album order not preserved at %d: got %q, want %q", i, songs[i].ID, want)
 		}
+	}
+}
+
+func TestGetAlbumsFromCache(t *testing.T) {
+	var albumListCalls int
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/getAlbumList2"):
+			albumListCalls++
+			w.Write([]byte(albumListJSON(3, 0)))
+		case strings.HasSuffix(r.URL.Path, "/getAlbum"):
+			w.Write([]byte(songListJSON(r.URL.Query().Get("id"))))
+		}
+	})
+	lib := &SubsonicLibrary{client: newTestClient(t, handler)}
+
+	if _, err := lib.GetAllSongs(); err != nil {
+		t.Fatalf("GetAllSongs: %v", err)
+	}
+	callsAfterScan := albumListCalls
+
+	albums, err := lib.GetAlbums()
+	if err != nil {
+		t.Fatalf("GetAlbums: %v", err)
+	}
+	if len(albums) != 3 {
+		t.Fatalf("got %d albums, want 3", len(albums))
+	}
+	for i, al := range albums {
+		if al.ID != fmt.Sprintf("al%d", i) ||
+			al.Name != fmt.Sprintf("Album %d", i) ||
+			al.Artist != "A" || al.SongCount != 1 ||
+			al.CoverArt != fmt.Sprintf("cv%d", i) {
+			t.Fatalf("album %d mismatch: %+v", i, al)
+		}
+	}
+	// A cache hit must not touch the network.
+	if albumListCalls != callsAfterScan {
+		t.Fatalf("GetAlbums hit the network: %d calls, want %d", albumListCalls, callsAfterScan)
+	}
+}
+
+func TestGetAlbumsFetchesWhenCold(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/getAlbumList2") {
+			w.Write([]byte(songListJSON(r.URL.Query().Get("id"))))
+			return
+		}
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		if offset == 0 {
+			w.Write([]byte(albumListJSON(50, 0))) // full batch: keep paging
+			return
+		}
+		w.Write([]byte(albumListJSON(1, 50))) // short batch: end pagination
+	})
+	lib := &SubsonicLibrary{client: newTestClient(t, handler)}
+
+	albums, err := lib.GetAlbums()
+	if err != nil {
+		t.Fatalf("GetAlbums: %v", err)
+	}
+	if len(albums) != 51 {
+		t.Fatalf("got %d albums, want 51 (50 + 1 across two pages)", len(albums))
+	}
+}
+
+func TestGetAlbumsReturnsCopy(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/getAlbumList2") {
+			w.Write([]byte(albumListJSON(3, 0)))
+			return
+		}
+		w.Write([]byte(songListJSON(r.URL.Query().Get("id"))))
+	})
+	lib := &SubsonicLibrary{client: newTestClient(t, handler)}
+
+	first, err := lib.GetAlbums()
+	if err != nil {
+		t.Fatalf("GetAlbums: %v", err)
+	}
+	first[0].Name = "mutated"
+
+	second, err := lib.GetAlbums()
+	if err != nil {
+		t.Fatalf("GetAlbums: %v", err)
+	}
+	if second[0].Name != "Album 0" {
+		t.Fatalf("cache aliased the caller's mutation: %q", second[0].Name)
+	}
+}
+
+func TestGetAlbumsError(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	lib := &SubsonicLibrary{client: newTestClient(t, handler)}
+
+	_, err := lib.GetAlbums()
+	if err == nil {
+		t.Fatal("expected error from failing handler")
+	}
+	if !strings.Contains(err.Error(), "getAlbumList2") {
+		t.Fatalf("error should wrap getAlbumList2: %v", err)
+	}
+}
+
+func TestGetAlbum(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/getAlbum") {
+			t.Errorf("unexpected endpoint %s", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("id"); got != "al1" {
+			t.Errorf("album id = %q, want al1", got)
+		}
+		w.Write([]byte(`{"subsonic-response":{"status":"ok","version":"1.16.1","album":{"song":[
+			{"id":"s1","title":"One","artist":"A","album":"Al","duration":10,"track":1},
+			{"id":"s2","title":"Two","artist":"A","album":"Al","duration":20,"track":2}
+		]}}}`))
+	})
+	lib := &SubsonicLibrary{client: newTestClient(t, handler)}
+
+	songs, err := lib.GetAlbum("al1")
+	if err != nil {
+		t.Fatalf("GetAlbum: %v", err)
+	}
+	// Album order must survive untouched: the UI plays an album top to
+	// bottom, in the server's order.
+	if len(songs) != 2 || songs[0].ID != "s1" || songs[1].ID != "s2" {
+		t.Fatalf("album songs mismatch: %+v", songs)
+	}
+	if songs[0].Duration != 10 || songs[1].Track != 2 {
+		t.Fatalf("song fields not mapped: %+v", songs[0])
+	}
+}
+
+func TestGetAlbumError(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(notFoundJSON))
+	})
+	lib := &SubsonicLibrary{client: newTestClient(t, handler)}
+
+	_, err := lib.GetAlbum("nope")
+	if err == nil {
+		t.Fatal("missing album must return an error")
+	}
+	if !strings.Contains(err.Error(), "getAlbum") {
+		t.Fatalf("error should wrap getAlbum: %v", err)
 	}
 }
 

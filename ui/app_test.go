@@ -132,7 +132,8 @@ func TestClearSearchReturnsToLibrary(t *testing.T) {
 // swallowed by the global input handler before the search box sees them
 // (e.g. typing "L" in a query used to open the playlist modal). 'L', 'n'
 // and 's' are direct bindings; 'g' is the pending key of the gg sequence,
-// consumed on its own; 'a' is the unbound control.
+// consumed on its own; 'a' (now the albums binding) must also reach the
+// search box while it has focus.
 func TestSearchInputReceivesBoundRunes(t *testing.T) {
 	a := newListTestApp()
 	a.keyBindings = NewKeyBindingManager()

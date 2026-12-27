@@ -11,9 +11,16 @@ import (
 	"github.com/yhkl-dev/NaviCLI/subsonic"
 )
 
+// albumBatchSize is the getAlbumList2 page size, shared by the full library
+// scan and the cold-cache album fetch so both paginate identically.
+const albumBatchSize = 50
+
 type SubsonicLibrary struct {
 	client *subsonic.Client
 	cache  *songCache
+
+	albumsMu sync.RWMutex // guards albums
+	albums   []domain.Album
 }
 
 func NewSubsonicLibrary(client *subsonic.Client) *SubsonicLibrary {
@@ -40,16 +47,12 @@ func (s *SubsonicLibrary) SaveSongsCache(songs []domain.Song) {
 // then fetches each album's tracks concurrently (8 workers) so a few hundred
 // albums do not become a few hundred sequential requests.
 func (s *SubsonicLibrary) GetAllSongs() ([]domain.Song, error) {
-	const (
-		batchSize   = 50
-		concurrency = 8
-	)
+	const concurrency = 8
 
-	type albumRef struct{ id, name string }
-	var albums []albumRef
+	var albums []domain.Album
 	offset := 0
 	for {
-		batch, err := s.client.GetAlbumList2("alphabeticalByName", batchSize, offset)
+		batch, err := s.client.GetAlbumList2("alphabeticalByName", albumBatchSize, offset)
 		if err != nil {
 			return nil, fmt.Errorf("getAlbumList2: %w", err)
 		}
@@ -57,13 +60,19 @@ func (s *SubsonicLibrary) GetAllSongs() ([]domain.Song, error) {
 			break
 		}
 		for _, a := range batch {
-			albums = append(albums, albumRef{id: a.ID, name: a.Name})
+			albums = append(albums, toDomainAlbum(a))
 		}
-		if len(batch) < batchSize {
+		if len(batch) < albumBatchSize {
 			break
 		}
-		offset += batchSize
+		offset += albumBatchSize
 	}
+
+	// Cache the album metadata for the Albums tab. Only a complete walk is
+	// stored: partial data must not look final.
+	s.albumsMu.Lock()
+	s.albums = albums
+	s.albumsMu.Unlock()
 
 	// Fetch concurrently with results stored by album index, so the merged
 	// list always follows the album list order no matter which fetch finishes
@@ -85,9 +94,9 @@ func (s *SubsonicLibrary) GetAllSongs() ([]domain.Song, error) {
 				if idx >= len(albums) {
 					return
 				}
-				songs, err := s.client.GetAlbum(albums[idx].id)
+				songs, err := s.client.GetAlbum(albums[idx].ID)
 				if err != nil {
-					results[idx] = albumResult{err: fmt.Errorf("album %s: %w", albums[idx].name, err)}
+					results[idx] = albumResult{err: fmt.Errorf("album %s: %w", albums[idx].Name, err)}
 					continue
 				}
 				results[idx] = albumResult{songs: convertToDomainSongs(songs)}
@@ -144,6 +153,68 @@ func (s *SubsonicLibrary) GetPlaylist(id string) ([]domain.Song, error) {
 	return convertToDomainSongs(songs), nil
 }
 
+// GetAlbums returns the full album list in server (alphabetical) order.
+// It is served from the in-memory cache populated by GetAllSongs; only when
+// the cache is empty does it fetch from the server. Two concurrent calls on
+// a cold cache may both fetch; last write wins — same data either way.
+func (s *SubsonicLibrary) GetAlbums() ([]domain.Album, error) {
+	s.albumsMu.RLock()
+	if len(s.albums) > 0 {
+		out := append([]domain.Album(nil), s.albums...)
+		s.albumsMu.RUnlock()
+		return out, nil
+	}
+	s.albumsMu.RUnlock()
+
+	s.albumsMu.Lock()
+	defer s.albumsMu.Unlock()
+	// Double-checked: a concurrent GetAllSongs may have filled it.
+	if len(s.albums) > 0 {
+		return append([]domain.Album(nil), s.albums...), nil
+	}
+	albums, err := fetchAlbums(s.client)
+	if err != nil {
+		return nil, err
+	}
+	s.albums = albums
+	return append([]domain.Album(nil), s.albums...), nil
+}
+
+// fetchAlbums paginates getAlbumList2 with type "alphabeticalByName" — the
+// exact type GetAllSongs uses — so a cold-cache fetch and a scan-populated
+// cache return albums in the same order. Same shape as the loop in
+// GetAllSongs: stop on a short or empty batch.
+func fetchAlbums(client *subsonic.Client) ([]domain.Album, error) {
+	var albums []domain.Album
+	offset := 0
+	for {
+		batch, err := client.GetAlbumList2("alphabeticalByName", albumBatchSize, offset)
+		if err != nil {
+			return nil, fmt.Errorf("getAlbumList2: %w", err)
+		}
+		if len(batch) == 0 {
+			break
+		}
+		for _, a := range batch {
+			albums = append(albums, toDomainAlbum(a))
+		}
+		if len(batch) < albumBatchSize {
+			break
+		}
+		offset += albumBatchSize
+	}
+	return albums, nil
+}
+
+// GetAlbum returns one album's tracks, in album order.
+func (s *SubsonicLibrary) GetAlbum(id string) ([]domain.Song, error) {
+	songs, err := s.client.GetAlbum(id)
+	if err != nil {
+		return nil, fmt.Errorf("getAlbum: %w", err)
+	}
+	return convertToDomainSongs(songs), nil
+}
+
 func (s *SubsonicLibrary) GetPlayURL(songID string) string {
 	return s.client.GetPlayURL(songID)
 }
@@ -154,6 +225,16 @@ func (s *SubsonicLibrary) GetCoverArtURL(coverArtID string) string {
 
 func (s *SubsonicLibrary) Ping() error {
 	return s.client.GetServerInfo()
+}
+
+func toDomainAlbum(album subsonic.AlbumID3) domain.Album {
+	return domain.Album{
+		ID:        album.ID,
+		Name:      album.Name,
+		Artist:    album.Artist,
+		SongCount: album.SongCount,
+		CoverArt:  album.CoverArt,
+	}
 }
 
 func convertToDomainSongs(songs []subsonic.Song) []domain.Song {
